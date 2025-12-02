@@ -58,7 +58,7 @@ export default function Automation() {
     try {
       const token = localStorage.getItem('token');
       await axios.put(
-        `${API}/automation/settings?auto_send_enabled=${formData.auto_send_enabled}&send_time=${formData.send_time}&auto_renewal_enabled=${formData.auto_renewal_enabled}`,
+        `${API}/automation/settings?auto_send_enabled=${formData.auto_send_enabled}&send_time=${formData.send_time}&auto_renewal_enabled=true`,
         {},
         { headers: { Authorization: `Bearer ${token}` } }
       );
