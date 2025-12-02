@@ -448,7 +448,7 @@ async def create_whatsapp_instance(instance_name: str, current_user: dict = Depe
                     {"id": instance_id},
                     {"$set": {"qr_code": instance.qr_code}}
                 )
-        except:
+        except Exception:
             pass
     
     return {"message": "Instância criada com Baileys", "instance": instance}
