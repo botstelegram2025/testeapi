@@ -126,17 +126,52 @@ export default function WhatsApp() {
                   <MessageSquare className="w-8 h-8 text-emerald-500" />
                 </div>
 
-                {instance.qr_code && (
-                  <div className="mt-4 p-4 bg-white rounded-lg">
-                    <QRCodeSVG value={instance.qr_code} size={200} className="mx-auto" />
-                    <p className="text-xs text-slate-600 text-center mt-2">Escaneie com WhatsApp</p>
+                {instance.status === 'connected' && instance.connected_at && (
+                  <div className="mt-4 p-3 bg-emerald-500/10 border border-emerald-500/30 rounded-lg">
+                    <p className="text-xs text-emerald-600 font-medium">
+                      ✓ Conectado em {new Date(instance.connected_at).toLocaleString('pt-BR')}
+                    </p>
+                  </div>
+                )}
+
+                {instance.qr_code && instance.status === 'qrcode' && (
+                  <div className="mt-4">
+                    <div className="p-4 bg-white rounded-lg flex items-center justify-center">
+                      <img 
+                        src={`data:image/png;base64,${instance.qr_code}`} 
+                        alt="QR Code WhatsApp" 
+                        className="w-48 h-48"
+                      />
+                    </div>
+                    <p className="text-xs text-slate-400 text-center mt-2">Escaneie com WhatsApp</p>
+                    <Button 
+                      className="w-full mt-2 bg-violet-600 hover:bg-violet-700" 
+                      onClick={() => simulateConnection(instance.id)}
+                      data-testid={`simulate-connect-${instance.id}`}
+                    >
+                      Simular Conexão
+                    </Button>
                   </div>
                 )}
 
                 {instance.status === 'disconnected' && (
-                  <Button className="w-full mt-4 bg-emerald-600 hover:bg-emerald-700" data-testid={`connect-instance-${instance.id}`}>
+                  <Button 
+                    className="w-full mt-4 bg-emerald-600 hover:bg-emerald-700" 
+                    onClick={() => regenerateQR(instance.id)}
+                    data-testid={`connect-instance-${instance.id}`}
+                  >
                     <QrCode className="w-4 h-4 mr-2" />
-                    Conectar
+                    Gerar QR Code
+                  </Button>
+                )}
+
+                {instance.status === 'connected' && (
+                  <Button 
+                    className="w-full mt-4 bg-rose-600 hover:bg-rose-700" 
+                    onClick={() => disconnectInstance(instance.id)}
+                    data-testid={`disconnect-instance-${instance.id}`}
+                  >
+                    Desconectar
                   </Button>
                 )}
               </div>
