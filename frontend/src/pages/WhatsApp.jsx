@@ -134,12 +134,29 @@ export default function WhatsApp() {
           <p className="text-slate-400">Gerencie suas instâncias do WhatsApp</p>
         </div>
 
+        {/* Header Actions */}
+        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-8">
+          <div>
+            <h2 className="text-xl font-bold text-white mb-2">Conectar WhatsApp</h2>
+            <p className="text-sm text-slate-400">
+              Digite um nome para sua instância e clique em criar para gerar o QR Code
+            </p>
+          </div>
+          {instances.length > 0 && (
+            <Button 
+              onClick={cleanupInstances} 
+              variant="outline"
+              className="text-rose-600 border-rose-600 hover:bg-rose-600 hover:text-white"
+              data-testid="cleanup-instances-btn"
+            >
+              <Trash2 className="w-4 h-4 mr-2" />
+              Limpar Desconectadas
+            </Button>
+          )}
+        </div>
+
         {/* Create Instance Form */}
         <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-6 sm:p-8 mb-8">
-          <h2 className="text-xl font-bold text-white mb-2">Conectar WhatsApp</h2>
-          <p className="text-sm text-slate-400 mb-6">
-            Digite um nome para sua instância e clique em criar para gerar o QR Code
-          </p>
           <form onSubmit={createInstance} className="flex flex-col sm:flex-row gap-4">
             <div className="flex-1">
               <Input
