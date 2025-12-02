@@ -42,11 +42,52 @@ export default function WhatsApp() {
       await axios.post(`${API}/whatsapp/instances?instance_name=${instanceName}`, {}, {
         headers: { Authorization: `Bearer ${token}` }
       });
-      toast.success('Instância criada!');
+      toast.success('Instância criada com QR Code!');
       setInstanceName('');
       fetchInstances();
     } catch (error) {
       toast.error('Erro ao criar instância');
+    }
+  };
+
+  const regenerateQR = async (instanceId) => {
+    try {
+      const token = localStorage.getItem('token');
+      await axios.post(`${API}/whatsapp/instances/${instanceId}/regenerate-qr`, {}, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      toast.success('QR Code gerado!');
+      fetchInstances();
+    } catch (error) {
+      toast.error('Erro ao gerar QR Code');
+    }
+  };
+
+  const simulateConnection = async (instanceId) => {
+    try {
+      const token = localStorage.getItem('token');
+      await axios.post(`${API}/whatsapp/instances/${instanceId}/connect`, {}, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      toast.success('WhatsApp conectado com sucesso!');
+      fetchInstances();
+    } catch (error) {
+      toast.error('Erro ao conectar');
+    }
+  };
+
+  const disconnectInstance = async (instanceId) => {
+    if (!window.confirm('Deseja desconectar esta instância?')) return;
+
+    try {
+      const token = localStorage.getItem('token');
+      await axios.post(`${API}/whatsapp/instances/${instanceId}/disconnect`, {}, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      toast.success('Instância desconectada');
+      fetchInstances();
+    } catch (error) {
+      toast.error('Erro ao desconectar');
     }
   };
 
