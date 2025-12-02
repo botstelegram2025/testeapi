@@ -371,38 +371,87 @@ async def get_dashboard_stats(current_user: dict = Depends(get_current_user)):
 
 # ===== WHATSAPP ROUTES =====
 
+WHATSAPP_SERVICE_URL = os.environ.get('WHATSAPP_SERVICE_URL', 'http://localhost:3001')
+
 @api_router.get("/whatsapp/instances")
 async def get_whatsapp_instances(current_user: dict = Depends(get_current_user)):
     instances = await db.whatsapp_instances.find({"user_id": current_user['id']}, {"_id": 0}).to_list(100)
+    
+    # Update status from WhatsApp service
+    async with httpx.AsyncClient() as client:
+        for instance in instances:
+            try:
+                response = await client.get(f"{WHATSAPP_SERVICE_URL}/instances/{instance['id']}/status", timeout=5.0)
+                if response.status_code == 200:
+                    data = response.json()
+                    instance['status'] = data.get('status', instance['status'])
+                    
+                    # Get QR code if available
+                    if data.get('status') == 'qrcode':
+                        qr_response = await client.get(f"{WHATSAPP_SERVICE_URL}/instances/{instance['id']}/qr", timeout=5.0)
+                        if qr_response.status_code == 200:
+                            qr_data = qr_response.json()
+                            instance['qr_code'] = qr_data.get('qr_code')
+            except:
+                pass  # Keep database status if service unavailable
+    
     return instances
 
 @api_router.post("/whatsapp/instances")
 async def create_whatsapp_instance(instance_name: str, current_user: dict = Depends(get_current_user)):
-    # Generate QR code data (simulating WhatsApp connection string)
-    qr_data = f"whatsapp://connect/{current_user['id']}/{str(uuid.uuid4())}"
+    instance_id = str(uuid.uuid4())
     
-    # Generate QR code image as base64
-    qr = qrcode.QRCode(version=1, box_size=10, border=4)
-    qr.add_data(qr_data)
-    qr.make(fit=True)
+    # Create instance in WhatsApp service
+    async with httpx.AsyncClient() as client:
+        try:
+            response = await client.post(
+                f"{WHATSAPP_SERVICE_URL}/instances/create",
+                json={
+                    "instance_id": instance_id,
+                    "instance_name": instance_name
+                },
+                timeout=10.0
+            )
+            
+            if response.status_code != 200:
+                raise HTTPException(status_code=500, detail="Falha ao criar instância no WhatsApp Service")
+                
+        except httpx.RequestError as e:
+            raise HTTPException(status_code=503, detail=f"WhatsApp Service indisponível: {str(e)}")
     
-    img = qr.make_image(fill_color="black", back_color="white")
-    buffer = BytesIO()
-    img.save(buffer, format='PNG')
-    qr_code_base64 = base64.b64encode(buffer.getvalue()).decode()
-    
+    # Create instance in database
     instance = WhatsAppInstance(
+        id=instance_id,
         user_id=current_user['id'],
         instance_name=instance_name,
-        status="qrcode",  # Set to qrcode status
-        qr_code=qr_code_base64
+        status="qrcode"
     )
     
     doc = instance.model_dump()
     doc['created_at'] = doc['created_at'].isoformat()
     
     await db.whatsapp_instances.insert_one(doc)
-    return {"message": "Instância criada com QR Code", "instance": instance}
+    
+    # Wait a bit for QR code generation
+    await asyncio.sleep(2)
+    
+    # Get QR code
+    async with httpx.AsyncClient() as client:
+        try:
+            qr_response = await client.get(f"{WHATSAPP_SERVICE_URL}/instances/{instance_id}/qr", timeout=5.0)
+            if qr_response.status_code == 200:
+                qr_data = qr_response.json()
+                instance.qr_code = qr_data.get('qr_code')
+                
+                # Update in database
+                await db.whatsapp_instances.update_one(
+                    {"id": instance_id},
+                    {"$set": {"qr_code": instance.qr_code}}
+                )
+        except:
+            pass
+    
+    return {"message": "Instância criada com Baileys", "instance": instance}
 
 @api_router.post("/whatsapp/instances/{instance_id}/connect")
 async def connect_whatsapp_instance(instance_id: str, current_user: dict = Depends(get_current_user)):
