@@ -1,0 +1,149 @@
+import { useState, useEffect } from 'react';
+import axios from 'axios';
+import { toast } from 'sonner';
+import Sidebar from '../components/Sidebar';
+import { Button } from '../components/ui/button';
+import { Input } from '../components/ui/input';
+import { Label } from '../components/ui/label';
+import { MessageSquare, Plus, QrCode } from 'lucide-react';
+import QRCode from 'qrcode.react';
+
+const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
+
+export default function WhatsApp() {
+  const [instances, setInstances] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [instanceName, setInstanceName] = useState('');
+
+  useEffect(() => {
+    fetchInstances();
+  }, []);
+
+  const fetchInstances = async () => {
+    try {
+      const token = localStorage.getItem('token');
+      const response = await axios.get(`${API}/whatsapp/instances`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      setInstances(response.data);
+    } catch (error) {
+      toast.error('Erro ao carregar instâncias');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const createInstance = async (e) => {
+    e.preventDefault();
+    if (!instanceName) return;
+
+    try {
+      const token = localStorage.getItem('token');
+      await axios.post(`${API}/whatsapp/instances?instance_name=${instanceName}`, {}, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      toast.success('Instância criada!');
+      setInstanceName('');
+      fetchInstances();
+    } catch (error) {
+      toast.error('Erro ao criar instância');
+    }
+  };
+
+  const getStatusBadge = (status) => {
+    const badges = {
+      connected: 'inline-flex items-center rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-semibold text-emerald-600',
+      disconnected: 'inline-flex items-center rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-600',
+      qrcode: 'inline-flex items-center rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-xs font-semibold text-amber-600'
+    };
+    return badges[status] || badges.disconnected;
+  };
+
+  return (
+    <div className="flex min-h-screen bg-zinc-950" data-testid="whatsapp-page">
+      <Sidebar />
+      
+      <main className="flex-1 md:pl-64 p-6 md:p-8 lg:p-12">
+        <div className="mb-8">
+          <h1 className="text-3xl sm:text-4xl font-bold text-white mb-2">WhatsApp API</h1>
+          <p className="text-slate-400">Gerencie suas instâncias do WhatsApp</p>
+        </div>
+
+        {/* Info Card */}
+        <div className="bg-violet-600/10 border border-violet-500/30 rounded-xl p-6 mb-8">
+          <h3 className="text-lg font-bold text-violet-400 mb-2">Sobre as Instâncias</h3>
+          <p className="text-sm text-slate-300">
+            Crie múltiplas instâncias do WhatsApp para escalar suas vendas e atendimentos. 
+            Cada instância é independente e pode ser conectada a um número diferente.
+          </p>
+          <p className="text-xs text-slate-400 mt-2">
+            <strong>Nota:</strong> A integração com Evolution API será configurada em breve. Por enquanto, você pode criar instâncias.
+          </p>
+        </div>
+
+        {/* Create Instance Form */}
+        <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-6 mb-8">
+          <h2 className="text-xl font-bold text-white mb-4">Criar Nova Instância</h2>
+          <form onSubmit={createInstance} className="flex gap-4">
+            <div className="flex-1">
+              <Label htmlFor="instanceName" className="text-white mb-2">Nome da Instância</Label>
+              <Input
+                id="instanceName"
+                placeholder="Ex: Atendimento Principal"
+                value={instanceName}
+                onChange={(e) => setInstanceName(e.target.value)}
+                data-testid="instance-name-input"
+              />
+            </div>
+            <div className="flex items-end">
+              <Button type="submit" className="bg-emerald-600 hover:bg-emerald-700" data-testid="create-instance-btn">
+                <Plus className="w-4 h-4 mr-2" />
+                Criar Instância
+              </Button>
+            </div>
+          </form>
+        </div>
+
+        {/* Instances List */}
+        {loading ? (
+          <div className="text-center py-12">
+            <p className="text-slate-400">Carregando...</p>
+          </div>
+        ) : instances.length === 0 ? (
+          <div className="text-center py-12 bg-zinc-900 border border-zinc-800 rounded-xl">
+            <MessageSquare className="w-16 h-16 text-slate-600 mx-auto mb-4" />
+            <p className="text-slate-400">Nenhuma instância criada. Crie sua primeira instância!</p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {instances.map((instance) => (
+              <div key={instance.id} className="bg-zinc-900 border border-zinc-800 rounded-xl p-6" data-testid={`instance-${instance.id}`}>
+                <div className="flex items-start justify-between mb-4">
+                  <div>
+                    <h3 className="text-lg font-bold text-white mb-2">{instance.instance_name}</h3>
+                    <span className={getStatusBadge(instance.status)}>{instance.status}</span>
+                  </div>
+                  <MessageSquare className="w-8 h-8 text-emerald-500" />
+                </div>
+
+                {instance.qr_code && (
+                  <div className="mt-4 p-4 bg-white rounded-lg">
+                    <QRCode value={instance.qr_code} size={200} className="mx-auto" />
+                    <p className="text-xs text-slate-600 text-center mt-2">Escaneie com WhatsApp</p>
+                  </div>
+                )}
+
+                {instance.status === 'disconnected' && (
+                  <Button className="w-full mt-4 bg-emerald-600 hover:bg-emerald-700" data-testid={`connect-instance-${instance.id}`}>
+                    <QrCode className="w-4 h-4 mr-2" />
+                    Conectar
+                  </Button>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}
