@@ -128,7 +128,7 @@ export default function WhatsApp() {
 
                 {instance.qr_code && (
                   <div className="mt-4 p-4 bg-white rounded-lg">
-                    <QRCode value={instance.qr_code} size={200} className="mx-auto" />
+                    <QRCodeSVG value={instance.qr_code} size={200} className="mx-auto" />
                     <p className="text-xs text-slate-600 text-center mt-2">Escaneie com WhatsApp</p>
                   </div>
                 )}
