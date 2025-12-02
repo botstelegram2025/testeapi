@@ -87,8 +87,10 @@ class Client(BaseModel):
     status: str = "ativo"  # ativo, inativo, atrasado
     payment_date: Optional[datetime] = None
     monthly_amount: float = 0.0
+    product_id: Optional[str] = None
     tags: List[str] = []
     notes: str = ""
+    notifications_enabled: bool = True
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 class ClientCreate(BaseModel):
@@ -97,8 +99,10 @@ class ClientCreate(BaseModel):
     status: str = "ativo"
     payment_date: Optional[datetime] = None
     monthly_amount: float = 0.0
+    product_id: Optional[str] = None
     tags: List[str] = []
     notes: str = ""
+    notifications_enabled: bool = True
 
 class Charge(BaseModel):
     model_config = ConfigDict(extra="ignore")
