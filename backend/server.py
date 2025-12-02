@@ -377,16 +377,114 @@ async def get_whatsapp_instances(current_user: dict = Depends(get_current_user))
 
 @api_router.post("/whatsapp/instances")
 async def create_whatsapp_instance(instance_name: str, current_user: dict = Depends(get_current_user)):
+    # Generate QR code data (simulating WhatsApp connection string)
+    qr_data = f"whatsapp://connect/{current_user['id']}/{str(uuid.uuid4())}"
+    
+    # Generate QR code image as base64
+    qr = qrcode.QRCode(version=1, box_size=10, border=4)
+    qr.add_data(qr_data)
+    qr.make(fit=True)
+    
+    img = qr.make_image(fill_color="black", back_color="white")
+    buffer = BytesIO()
+    img.save(buffer, format='PNG')
+    qr_code_base64 = base64.b64encode(buffer.getvalue()).decode()
+    
     instance = WhatsAppInstance(
         user_id=current_user['id'],
-        instance_name=instance_name
+        instance_name=instance_name,
+        status="qrcode",  # Set to qrcode status
+        qr_code=qr_code_base64
     )
     
     doc = instance.model_dump()
     doc['created_at'] = doc['created_at'].isoformat()
     
     await db.whatsapp_instances.insert_one(doc)
-    return {"message": "Instância criada", "instance": instance}
+    return {"message": "Instância criada com QR Code", "instance": instance}
+
+@api_router.post("/whatsapp/instances/{instance_id}/connect")
+async def connect_whatsapp_instance(instance_id: str, current_user: dict = Depends(get_current_user)):
+    """Simulate connecting a WhatsApp instance"""
+    instance = await db.whatsapp_instances.find_one(
+        {"id": instance_id, "user_id": current_user['id']}, 
+        {"_id": 0}
+    )
+    
+    if not instance:
+        raise HTTPException(status_code=404, detail="Instância não encontrada")
+    
+    # Simulate connection
+    await db.whatsapp_instances.update_one(
+        {"id": instance_id},
+        {
+            "$set": {
+                "status": "connected",
+                "qr_code": None,
+                "connected_at": datetime.now(timezone.utc).isoformat()
+            }
+        }
+    )
+    
+    return {"message": "Instância conectada com sucesso!", "status": "connected"}
+
+@api_router.post("/whatsapp/instances/{instance_id}/disconnect")
+async def disconnect_whatsapp_instance(instance_id: str, current_user: dict = Depends(get_current_user)):
+    """Disconnect a WhatsApp instance"""
+    instance = await db.whatsapp_instances.find_one(
+        {"id": instance_id, "user_id": current_user['id']}, 
+        {"_id": 0}
+    )
+    
+    if not instance:
+        raise HTTPException(status_code=404, detail="Instância não encontrada")
+    
+    await db.whatsapp_instances.update_one(
+        {"id": instance_id},
+        {
+            "$set": {
+                "status": "disconnected",
+                "qr_code": None,
+                "connected_at": None
+            }
+        }
+    )
+    
+    return {"message": "Instância desconectada", "status": "disconnected"}
+
+@api_router.post("/whatsapp/instances/{instance_id}/regenerate-qr")
+async def regenerate_qr_code(instance_id: str, current_user: dict = Depends(get_current_user)):
+    """Regenerate QR code for an instance"""
+    instance = await db.whatsapp_instances.find_one(
+        {"id": instance_id, "user_id": current_user['id']}, 
+        {"_id": 0}
+    )
+    
+    if not instance:
+        raise HTTPException(status_code=404, detail="Instância não encontrada")
+    
+    # Generate new QR code
+    qr_data = f"whatsapp://connect/{current_user['id']}/{str(uuid.uuid4())}"
+    qr = qrcode.QRCode(version=1, box_size=10, border=4)
+    qr.add_data(qr_data)
+    qr.make(fit=True)
+    
+    img = qr.make_image(fill_color="black", back_color="white")
+    buffer = BytesIO()
+    img.save(buffer, format='PNG')
+    qr_code_base64 = base64.b64encode(buffer.getvalue()).decode()
+    
+    await db.whatsapp_instances.update_one(
+        {"id": instance_id},
+        {
+            "$set": {
+                "status": "qrcode",
+                "qr_code": qr_code_base64
+            }
+        }
+    )
+    
+    return {"message": "QR Code regenerado", "qr_code": qr_code_base64}
 
 # ===== TELEGRAM CONFIG =====
 
