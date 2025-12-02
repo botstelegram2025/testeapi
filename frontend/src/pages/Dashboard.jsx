@@ -103,8 +103,8 @@ export default function Dashboard() {
           </div>
         ) : (
           <>
-            {/* Stats Grid */}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
+            {/* Stats Grid - Clientes */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
               {statCards.map((stat) => {
                 const Icon = stat.icon;
                 return (
@@ -121,6 +121,38 @@ export default function Dashboard() {
                   </div>
                 );
               })}
+            </div>
+
+            {/* Financial Stats Grid */}
+            <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-6 mb-8">
+              <h2 className="text-xl font-bold text-white mb-6">Relatório Financeiro</h2>
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                {financialCards.map((stat) => {
+                  const Icon = stat.icon;
+                  return (
+                    <div 
+                      key={stat.title} 
+                      className="bg-zinc-800 rounded-xl p-6"
+                      data-testid={stat.testId}
+                    >
+                      <Icon className={`w-8 h-8 text-${stat.color}-500 mb-3`} />
+                      <p className="text-sm text-slate-400 mb-2">{stat.title}</p>
+                      <p className={`text-2xl font-bold text-${stat.color}-500 mb-1`}>{stat.value}</p>
+                      {stat.subtitle && (
+                        <p className="text-xs text-slate-500">{stat.subtitle}</p>
+                      )}
+                      {stat.trend !== undefined && (
+                        <div className={`flex items-center gap-1 mt-2 text-xs ${
+                          stat.trend > 0 ? 'text-emerald-500' : stat.trend < 0 ? 'text-rose-500' : 'text-slate-400'
+                        }`}>
+                          {stat.trend > 0 ? '↑' : stat.trend < 0 ? '↓' : '→'}
+                          <span>{Math.abs(stat.trend).toFixed(1)}% vs mês anterior</span>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
             </div>
 
             {/* Clientes Prestes a Vencer */}
