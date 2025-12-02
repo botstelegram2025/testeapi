@@ -728,15 +728,48 @@ async def get_dashboard_stats(current_user: dict = Depends(get_current_user)):
     active_clients = await db.clients.count_documents({"user_id": current_user['id'], "status": "ativo"})
     overdue_clients = await db.clients.count_documents({"user_id": current_user['id'], "status": "atrasado"})
     
+    hoje = datetime.now(timezone.utc)
+    primeiro_dia_mes = hoje.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    
+    # Mês anterior
+    if hoje.month == 1:
+        primeiro_dia_mes_anterior = hoje.replace(year=hoje.year - 1, month=12, day=1, hour=0, minute=0, second=0, microsecond=0)
+    else:
+        primeiro_dia_mes_anterior = hoje.replace(month=hoje.month - 1, day=1, hour=0, minute=0, second=0, microsecond=0)
+    
+    # Valores recebidos no mês atual (pagamentos registrados)
+    payments_mes_atual = await db.payments.find({
+        "user_id": current_user['id'],
+        "payment_date": {"$gte": primeiro_dia_mes.isoformat()}
+    }, {"_id": 0}).to_list(1000)
+    
+    valor_recebido_mes = sum(p['amount'] for p in payments_mes_atual)
+    
+    # Valores recebidos mês anterior
+    payments_mes_anterior = await db.payments.find({
+        "user_id": current_user['id'],
+        "payment_date": {
+            "$gte": primeiro_dia_mes_anterior.isoformat(),
+            "$lt": primeiro_dia_mes.isoformat()
+        }
+    }, {"_id": 0}).to_list(1000)
+    
+    valor_recebido_mes_anterior = sum(p['amount'] for p in payments_mes_anterior)
+    
+    # Cálculo de comparativo
+    if valor_recebido_mes_anterior > 0:
+        variacao_percentual = ((valor_recebido_mes - valor_recebido_mes_anterior) / valor_recebido_mes_anterior) * 100
+    else:
+        variacao_percentual = 100 if valor_recebido_mes > 0 else 0
+    
     # Financial stats
     clients = await db.clients.find({"user_id": current_user['id']}, {"_id": 0}).to_list(1000)
     
-    valor_recebido = 0
     valor_a_receber = 0
     valor_vencido = 0
     clientes_prestes_vencer = []
     
-    hoje = datetime.now(timezone.utc).date()
+    hoje_date = hoje.date()
     
     for client in clients:
         if client.get('payment_date') and client.get('monthly_amount'):
@@ -746,7 +779,7 @@ async def get_dashboard_stats(current_user: dict = Depends(get_current_user)):
             elif isinstance(payment_date, datetime):
                 payment_date = payment_date.date()
             
-            dias_ate_vencimento = (payment_date - hoje).days
+            dias_ate_vencimento = (payment_date - hoje_date).days
             amount = client['monthly_amount']
             
             if client['status'] == 'ativo' and dias_ate_vencimento >= 0:
@@ -764,18 +797,17 @@ async def get_dashboard_stats(current_user: dict = Depends(get_current_user)):
             elif client['status'] == 'atrasado' or dias_ate_vencimento < 0:
                 valor_vencido += amount
     
-    # Valores recebidos (aproximação: clientes ativos que já pagaram este mês)
-    # Para ser mais preciso, precisaria de um campo de pagamentos registrados
-    valor_recebido = active_clients * 50  # Placeholder, ajustar conforme necessário
-    
     return {
         "total_clients": total_clients,
         "active_clients": active_clients,
         "overdue_clients": overdue_clients,
-        "valor_recebido": valor_recebido,
+        "valor_recebido_mes": valor_recebido_mes,
+        "valor_recebido_mes_anterior": valor_recebido_mes_anterior,
+        "variacao_percentual": round(variacao_percentual, 1),
         "valor_a_receber": valor_a_receber,
         "valor_vencido": valor_vencido,
-        "clientes_prestes_vencer": sorted(clientes_prestes_vencer, key=lambda x: x['days_remaining'])[:5]
+        "clientes_prestes_vencer": sorted(clientes_prestes_vencer, key=lambda x: x['days_remaining'])[:5],
+        "total_pagamentos_mes": len(payments_mes_atual)
     }
 
 @api_router.get("/automation/logs")
