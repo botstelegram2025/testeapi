@@ -891,6 +891,19 @@ async def connect_whatsapp_instance(instance_id: str, current_user: dict = Depen
     
     return {"message": "Instância conectada com sucesso!", "status": "connected"}
 
+@api_router.delete("/whatsapp/instances/cleanup")
+async def cleanup_disconnected_instances(current_user: dict = Depends(get_current_user)):
+    """Clean up all disconnected instances"""
+    result = await db.whatsapp_instances.delete_many({
+        "user_id": current_user['id'],
+        "status": "disconnected"
+    })
+    
+    return {
+        "message": f"{result.deleted_count} instância(s) removida(s)",
+        "deleted_count": result.deleted_count
+    }
+
 @api_router.post("/whatsapp/instances/{instance_id}/disconnect")
 async def disconnect_whatsapp_instance(instance_id: str, current_user: dict = Depends(get_current_user)):
     """Disconnect a WhatsApp instance"""
