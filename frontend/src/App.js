@@ -11,6 +11,9 @@ import WhatsApp from './pages/WhatsApp';
 import TelegramConfig from './pages/TelegramConfig';
 import Plans from './pages/Plans';
 import Support from './pages/Support';
+import Products from './pages/Products';
+import Templates from './pages/Templates';
+import Automation from './pages/Automation';
 import { Toaster } from 'sonner';
 
 function App() {
