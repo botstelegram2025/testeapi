@@ -999,6 +999,162 @@ async def save_telegram_config(bot_token: str, message_template: str, current_us
     )
     return {"message": "Configuração salva"}
 
+# ===== PRODUCTS ROUTES =====
+
+@api_router.post("/products", response_model=Product)
+async def create_product(product_data: ProductCreate, current_user: dict = Depends(get_current_user)):
+    product = Product(user_id=current_user['id'], **product_data.model_dump())
+    doc = product.model_dump()
+    doc['created_at'] = doc['created_at'].isoformat()
+    await db.products.insert_one(doc)
+    return product
+
+@api_router.get("/products", response_model=List[Product])
+async def get_products(current_user: dict = Depends(get_current_user)):
+    products = await db.products.find({"user_id": current_user['id']}, {"_id": 0}).to_list(100)
+    for product in products:
+        if isinstance(product.get('created_at'), str):
+            product['created_at'] = datetime.fromisoformat(product['created_at'])
+    return products
+
+@api_router.put("/products/{product_id}", response_model=Product)
+async def update_product(product_id: str, product_data: ProductCreate, current_user: dict = Depends(get_current_user)):
+    existing = await db.products.find_one({"id": product_id, "user_id": current_user['id']})
+    if not existing:
+        raise HTTPException(status_code=404, detail="Produto não encontrado")
+    
+    await db.products.update_one({"id": product_id}, {"$set": product_data.model_dump()})
+    updated = await db.products.find_one({"id": product_id}, {"_id": 0})
+    if isinstance(updated.get('created_at'), str):
+        updated['created_at'] = datetime.fromisoformat(updated['created_at'])
+    return Product(**updated)
+
+@api_router.delete("/products/{product_id}")
+async def delete_product(product_id: str, current_user: dict = Depends(get_current_user)):
+    result = await db.products.delete_one({"id": product_id, "user_id": current_user['id']})
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Produto não encontrado")
+    return {"message": "Produto excluído"}
+
+# ===== MESSAGE TEMPLATES ROUTES =====
+
+@api_router.post("/templates", response_model=MessageTemplate)
+async def create_template(template_data: TemplateCreate, current_user: dict = Depends(get_current_user)):
+    template = MessageTemplate(user_id=current_user['id'], **template_data.model_dump())
+    doc = template.model_dump()
+    doc['created_at'] = doc['created_at'].isoformat()
+    await db.message_templates.insert_one(doc)
+    return template
+
+@api_router.get("/templates", response_model=List[MessageTemplate])
+async def get_templates(current_user: dict = Depends(get_current_user)):
+    templates = await db.message_templates.find({"user_id": current_user['id']}, {"_id": 0}).to_list(100)
+    for template in templates:
+        if isinstance(template.get('created_at'), str):
+            template['created_at'] = datetime.fromisoformat(template['created_at'])
+    return templates
+
+@api_router.put("/templates/{template_id}", response_model=MessageTemplate)
+async def update_template(template_id: str, template_data: TemplateCreate, current_user: dict = Depends(get_current_user)):
+    existing = await db.message_templates.find_one({"id": template_id, "user_id": current_user['id']})
+    if not existing:
+        raise HTTPException(status_code=404, detail="Template não encontrado")
+    
+    await db.message_templates.update_one({"id": template_id}, {"$set": template_data.model_dump()})
+    updated = await db.message_templates.find_one({"id": template_id}, {"_id": 0})
+    if isinstance(updated.get('created_at'), str):
+        updated['created_at'] = datetime.fromisoformat(updated['created_at'])
+    return MessageTemplate(**updated)
+
+@api_router.delete("/templates/{template_id}")
+async def delete_template(template_id: str, current_user: dict = Depends(get_current_user)):
+    result = await db.message_templates.delete_one({"id": template_id, "user_id": current_user['id']})
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Template não encontrado")
+    return {"message": "Template excluído"}
+
+# ===== AUTOMATION SETTINGS ROUTES =====
+
+@api_router.get("/automation/settings")
+async def get_automation_settings(current_user: dict = Depends(get_current_user)):
+    settings = await db.automation_settings.find_one({"user_id": current_user['id']}, {"_id": 0})
+    if not settings:
+        # Create default settings
+        default_settings = AutomationSettings(user_id=current_user['id'])
+        doc = default_settings.model_dump()
+        doc['created_at'] = doc['created_at'].isoformat()
+        await db.automation_settings.insert_one(doc)
+        return default_settings
+    if isinstance(settings.get('created_at'), str):
+        settings['created_at'] = datetime.fromisoformat(settings['created_at'])
+    return settings
+
+@api_router.put("/automation/settings")
+async def update_automation_settings(
+    auto_send_enabled: bool,
+    send_time: str,
+    auto_renewal_enabled: bool,
+    current_user: dict = Depends(get_current_user)
+):
+    await db.automation_settings.update_one(
+        {"user_id": current_user['id']},
+        {
+            "$set": {
+                "auto_send_enabled": auto_send_enabled,
+                "send_time": send_time,
+                "auto_renewal_enabled": auto_renewal_enabled
+            }
+        },
+        upsert=True
+    )
+    return {"message": "Configurações atualizadas"}
+
+# ===== CLIENT NOTIFICATIONS TOGGLE =====
+
+@api_router.post("/clients/{client_id}/toggle-notifications")
+async def toggle_client_notifications(client_id: str, enabled: bool, current_user: dict = Depends(get_current_user)):
+    result = await db.clients.update_one(
+        {"id": client_id, "user_id": current_user['id']},
+        {"$set": {"notifications_enabled": enabled}}
+    )
+    if result.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Cliente não encontrado")
+    return {"message": f"Notificações {'ativadas' if enabled else 'desativadas'}"}
+
+# ===== RENEWALS ROUTES =====
+
+@api_router.get("/renewals")
+async def get_renewals(current_user: dict = Depends(get_current_user)):
+    # Get all clients of this user
+    clients = await db.clients.find({"user_id": current_user['id']}, {"_id": 0, "id": 1}).to_list(1000)
+    client_ids = [c['id'] for c in clients]
+    
+    renewals = await db.client_renewals.find(
+        {"client_id": {"$in": client_ids}},
+        {"_id": 0}
+    ).sort("renewal_date", -1).to_list(100)
+    
+    # Get client and product details
+    for renewal in renewals:
+        client = await db.clients.find_one({"id": renewal['client_id']}, {"_id": 0, "name": 1})
+        product = await db.products.find_one({"id": renewal['product_id']}, {"_id": 0, "name": 1})
+        renewal['client_name'] = client.get('name') if client else 'Unknown'
+        renewal['product_name'] = product.get('name') if product else 'Unknown'
+    
+    return renewals
+
+@api_router.post("/renewals/trigger-manual")
+async def trigger_manual_renewal():
+    """Manually trigger renewal process (for testing)"""
+    await process_renewals()
+    return {"message": "Processo de renovação executado"}
+
+@api_router.post("/messages/trigger-automatic")
+async def trigger_automatic_messages():
+    """Manually trigger automatic message sending (for testing)"""
+    await process_automatic_messages()
+    return {"message": "Processo de envio automático executado"}
+
 # ===== MERCADO PAGO ROUTES =====
 
 @api_router.post("/payments/create-subscription")
