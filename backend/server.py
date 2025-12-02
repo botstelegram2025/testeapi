@@ -1149,6 +1149,162 @@ async def trigger_manual_renewal():
     await process_renewals()
     return {"message": "Processo de renovação executado"}
 
+@api_router.post("/clients/{client_id}/renew")
+async def renew_client_manually(client_id: str, current_user: dict = Depends(get_current_user)):
+    """Manually renew a specific client"""
+    client = await db.clients.find_one({"id": client_id, "user_id": current_user['id']}, {"_id": 0})
+    if not client:
+        raise HTTPException(status_code=404, detail="Cliente não encontrado")
+    
+    if not client.get('product_id'):
+        raise HTTPException(status_code=400, detail="Cliente não possui produto vinculado")
+    
+    product = await db.products.find_one({"id": client['product_id']}, {"_id": 0})
+    if not product:
+        raise HTTPException(status_code=404, detail="Produto não encontrado")
+    
+    # Calculate next renewal date
+    payment_date = client.get('payment_date')
+    if payment_date:
+        if isinstance(payment_date, str):
+            payment_date = datetime.fromisoformat(payment_date).date()
+        elif isinstance(payment_date, datetime):
+            payment_date = payment_date.date()
+    else:
+        payment_date = datetime.now(timezone.utc).date()
+    
+    plan_days = {
+        "monthly": 30,
+        "bimonthly": 60,
+        "quarterly": 90,
+        "semiannual": 180,
+        "annual": 365
+    }
+    
+    days_to_add = plan_days.get(product['plan_type'], 30)
+    next_payment_date = payment_date + timedelta(days=days_to_add)
+    
+    # Create renewal record
+    renewal = ClientRenewal(
+        client_id=client['id'],
+        product_id=product['id'],
+        renewal_date=datetime.now(timezone.utc),
+        amount=product['price'],
+        status="completed"
+    )
+    
+    doc = renewal.model_dump()
+    doc['renewal_date'] = doc['renewal_date'].isoformat()
+    doc['created_at'] = doc['created_at'].isoformat()
+    
+    await db.client_renewals.insert_one(doc)
+    
+    # Update client payment date
+    await db.clients.update_one(
+        {"id": client_id},
+        {"$set": {"payment_date": next_payment_date.isoformat()}}
+    )
+    
+    # Send renewal notification
+    renewal_template = await db.message_templates.find_one({
+        "user_id": current_user['id'],
+        "template_type": "renewal",
+        "active": True
+    }, {"_id": 0})
+    
+    if renewal_template:
+        message = replace_template_variables(
+            renewal_template['content'],
+            client,
+            product['price'],
+            next_payment_date.strftime('%d/%m/%Y')
+        )
+        
+        # Send via WhatsApp
+        try:
+            instances = await db.whatsapp_instances.find({
+                "user_id": current_user['id'],
+                "status": "connected"
+            }, {"_id": 0}).to_list(1)
+            
+            if instances:
+                instance = instances[0]
+                async with httpx.AsyncClient() as http_client:
+                    await http_client.post(
+                        f"{WHATSAPP_SERVICE_URL}/instances/{instance['id']}/send",
+                        json={
+                            "phone_number": client['phone'],
+                            "message": message
+                        },
+                        timeout=10.0
+                    )
+                
+                await db.client_renewals.update_one(
+                    {"id": renewal.id},
+                    {"$set": {"notified": True}}
+                )
+        except Exception as e:
+            logger.error(f"Failed to send renewal notification: {str(e)}")
+    
+    return {
+        "message": f"Cliente renovado até {next_payment_date.strftime('%d/%m/%Y')}",
+        "next_payment_date": next_payment_date.isoformat()
+    }
+
+@api_router.post("/clients/{client_id}/send-template")
+async def send_template_to_client(client_id: str, template_id: str, current_user: dict = Depends(get_current_user)):
+    """Send a specific template to a client"""
+    client = await db.clients.find_one({"id": client_id, "user_id": current_user['id']}, {"_id": 0})
+    if not client:
+        raise HTTPException(status_code=404, detail="Cliente não encontrado")
+    
+    template = await db.message_templates.find_one({"id": template_id, "user_id": current_user['id']}, {"_id": 0})
+    if not template:
+        raise HTTPException(status_code=404, detail="Template não encontrado")
+    
+    # Replace variables
+    payment_date = client.get('payment_date', '')
+    if payment_date:
+        if isinstance(payment_date, str):
+            payment_date = datetime.fromisoformat(payment_date).strftime('%d/%m/%Y')
+        elif isinstance(payment_date, datetime):
+            payment_date = payment_date.strftime('%d/%m/%Y')
+    
+    message = replace_template_variables(
+        template['content'],
+        client,
+        client.get('monthly_amount', 0),
+        payment_date
+    )
+    
+    # Send via WhatsApp
+    try:
+        instances = await db.whatsapp_instances.find({
+            "user_id": current_user['id'],
+            "status": "connected"
+        }, {"_id": 0}).to_list(1)
+        
+        if not instances:
+            raise HTTPException(status_code=400, detail="Nenhuma instância WhatsApp conectada")
+        
+        instance = instances[0]
+        async with httpx.AsyncClient() as http_client:
+            response = await http_client.post(
+                f"{WHATSAPP_SERVICE_URL}/instances/{instance['id']}/send",
+                json={
+                    "phone_number": client['phone'],
+                    "message": message
+                },
+                timeout=10.0
+            )
+            
+            if response.status_code != 200:
+                raise HTTPException(status_code=500, detail="Falha ao enviar mensagem")
+        
+        return {"message": "Template enviado com sucesso!", "content": message}
+    except httpx.RequestError as e:
+        raise HTTPException(status_code=503, detail=f"WhatsApp Service indisponível: {str(e)}")
+
 @api_router.post("/messages/trigger-automatic")
 async def trigger_automatic_messages():
     """Manually trigger automatic message sending (for testing)"""
