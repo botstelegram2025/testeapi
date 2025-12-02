@@ -32,8 +32,7 @@ export default function Automation() {
       setSettings(response.data);
       setFormData({
         auto_send_enabled: response.data.auto_send_enabled,
-        send_time: response.data.send_time,
-        auto_renewal_enabled: response.data.auto_renewal_enabled
+        send_time: response.data.send_time
       });
     } catch (error) {
       toast.error('Erro ao carregar configurações');
