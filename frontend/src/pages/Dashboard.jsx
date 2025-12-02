@@ -51,12 +51,31 @@ export default function Dashboard() {
       icon: AlertCircle,
       color: 'rose',
       testId: 'overdue-clients-card'
+    }
+  ];
+
+  const financialCards = [
+    {
+      title: 'Recebido Este Mês',
+      value: `R$ ${(stats?.valor_recebido_mes || 0).toFixed(2)}`,
+      subtitle: stats?.total_pagamentos_mes ? `${stats.total_pagamentos_mes} pagamento(s)` : '',
+      icon: DollarSign,
+      color: 'emerald',
+      trend: stats?.variacao_percentual,
+      testId: 'valor-recebido-mes-card'
+    },
+    {
+      title: 'Recebido Mês Anterior',
+      value: `R$ ${(stats?.valor_recebido_mes_anterior || 0).toFixed(2)}`,
+      icon: TrendingUp,
+      color: 'sky',
+      testId: 'valor-mes-anterior-card'
     },
     {
       title: 'Valor a Receber',
       value: `R$ ${(stats?.valor_a_receber || 0).toFixed(2)}`,
       icon: DollarSign,
-      color: 'emerald',
+      color: 'violet',
       testId: 'valor-receber-card'
     },
     {
