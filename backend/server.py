@@ -146,8 +146,22 @@ class Transaction(BaseModel):
     user_id: str
     mercado_pago_id: Optional[str] = None
     amount: float
-    status: str  # approved, pending, rejected
+    status: str  # approved, pending, rejected, cancelled
     payment_method: str  # pix, credit_card
+    qr_code: Optional[str] = None
+    qr_code_base64: Optional[str] = None
+    payment_link: Optional[str] = None
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    
+class Payment(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    user_id: str
+    client_id: Optional[str] = None
+    amount: float
+    payment_date: datetime
+    payment_method: str = "pix"
+    reference: str = ""  # Mensalidade, Renovação, etc
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 class Product(BaseModel):
