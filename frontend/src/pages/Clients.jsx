@@ -331,13 +331,12 @@ export default function Clients() {
                 </div>
 
                 <div>
-                  <Label>Produto/Plano</Label>
-                  <Select value={formData.product_id} onValueChange={(value) => setFormData({...formData, product_id: value})}>
+                  <Label>Produto/Plano (Opcional)</Label>
+                  <Select value={formData.product_id || undefined} onValueChange={(value) => setFormData({...formData, product_id: value})}>
                     <SelectTrigger data-testid="client-product-select">
-                      <SelectValue placeholder="Selecione um produto" />
+                      <SelectValue placeholder="Selecione um produto ou deixe em branco" />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="">Nenhum</SelectItem>
                       {products.map(product => (
                         <SelectItem key={product.id} value={product.id}>
                           {product.name} - R$ {product.price.toFixed(2)}
@@ -349,6 +348,17 @@ export default function Clients() {
                     <p className="text-xs text-slate-400 mt-1">
                       Próximo vencimento será calculado automaticamente
                     </p>
+                  )}
+                  {formData.product_id && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setFormData({...formData, product_id: ''})}
+                      className="mt-2 text-xs"
+                    >
+                      Limpar seleção
+                    </Button>
                   )}
                 </div>
 
