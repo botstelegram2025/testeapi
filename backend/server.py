@@ -1430,13 +1430,135 @@ async def trigger_automatic_messages():
 
 # ===== MERCADO PAGO ROUTES =====
 
-@api_router.post("/payments/create-subscription")
-async def create_subscription(current_user: dict = Depends(get_current_user)):
+@api_router.post("/payments/create-pix")
+async def create_pix_payment(amount: float, description: str, current_user: dict = Depends(get_current_user)):
+    """Create PIX payment via Mercado Pago"""
     if not mp_client:
-        raise HTTPException(status_code=500, detail="Mercado Pago não configurado")
+        raise HTTPException(status_code=500, detail="Mercado Pago não configurado. Adicione MERCADO_PAGO_ACCESS_TOKEN no .env")
     
-    # This would create a subscription in Mercado Pago
-    return {"message": "Implementar integração Mercado Pago"}
+    try:
+        payment_data = {
+            "transaction_amount": amount,
+            "description": description,
+            "payment_method_id": "pix",
+            "payer": {
+                "email": current_user['email']
+            }
+        }
+        
+        payment_response = mp_client.payment().create(payment_data)
+        payment = payment_response["response"]
+        
+        # Create transaction record
+        transaction = Transaction(
+            user_id=current_user['id'],
+            mercado_pago_id=str(payment.get('id')),
+            amount=amount,
+            status=payment.get('status', 'pending'),
+            payment_method='pix',
+            qr_code=payment.get('point_of_interaction', {}).get('transaction_data', {}).get('qr_code'),
+            qr_code_base64=payment.get('point_of_interaction', {}).get('transaction_data', {}).get('qr_code_base64')
+        )
+        
+        doc = transaction.model_dump()
+        doc['created_at'] = doc['created_at'].isoformat()
+        await db.transactions.insert_one(doc)
+        
+        return {
+            "transaction_id": transaction.id,
+            "payment_id": payment.get('id'),
+            "status": payment.get('status'),
+            "qr_code": payment.get('point_of_interaction', {}).get('transaction_data', {}).get('qr_code'),
+            "qr_code_base64": payment.get('point_of_interaction', {}).get('transaction_data', {}).get('qr_code_base64'),
+            "ticket_url": payment.get('transaction_details', {}).get('external_resource_url')
+        }
+    except Exception as e:
+        logger.error(f"Mercado Pago error: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Erro ao criar pagamento: {str(e)}")
+
+@api_router.get("/payments/status/{transaction_id}")
+async def get_payment_status(transaction_id: str, current_user: dict = Depends(get_current_user)):
+    """Check payment status"""
+    transaction = await db.transactions.find_one(
+        {"id": transaction_id, "user_id": current_user['id']},
+        {"_id": 0}
+    )
+    
+    if not transaction:
+        raise HTTPException(status_code=404, detail="Transação não encontrada")
+    
+    # Check with Mercado Pago if configured
+    if mp_client and transaction.get('mercado_pago_id'):
+        try:
+            payment_response = mp_client.payment().get(int(transaction['mercado_pago_id']))
+            payment = payment_response["response"]
+            
+            # Update transaction status
+            new_status = payment.get('status')
+            if new_status != transaction.get('status'):
+                await db.transactions.update_one(
+                    {"id": transaction_id},
+                    {"$set": {"status": new_status}}
+                )
+                transaction['status'] = new_status
+                
+                # If approved, activate subscription
+                if new_status == 'approved':
+                    await db.users.update_one(
+                        {"id": current_user['id']},
+                        {"$set": {
+                            "subscription_status": "active",
+                            "subscription_id": transaction['mercado_pago_id']
+                        }}
+                    )
+        except Exception as e:
+            logger.error(f"Error checking payment status: {str(e)}")
+    
+    return transaction
+
+@api_router.post("/payments/webhook")
+async def mercado_pago_webhook(request: dict):
+    """Webhook for Mercado Pago notifications"""
+    try:
+        logger.info(f"Mercado Pago webhook received: {request}")
+        
+        # Process webhook
+        if request.get('type') == 'payment':
+            payment_id = request.get('data', {}).get('id')
+            
+            if payment_id and mp_client:
+                payment_response = mp_client.payment().get(int(payment_id))
+                payment = payment_response["response"]
+                
+                # Find transaction
+                transaction = await db.transactions.find_one(
+                    {"mercado_pago_id": str(payment_id)},
+                    {"_id": 0}
+                )
+                
+                if transaction:
+                    # Update status
+                    await db.transactions.update_one(
+                        {"id": transaction['id']},
+                        {"$set": {"status": payment.get('status')}}
+                    )
+                    
+                    # If approved, activate subscription
+                    if payment.get('status') == 'approved':
+                        await db.users.update_one(
+                            {"id": transaction['user_id']},
+                            {"$set": {
+                                "subscription_status": "active",
+                                "subscription_id": str(payment_id)
+                            }}
+                        )
+                        
+                        logger.info(f"Subscription activated for user {transaction['user_id']}")
+        
+        return {"status": "ok"}
+    except Exception as e:
+        logger.error(f"Webhook error: {str(e)}")
+        return {"status": "error", "message": str(e)}
 
 # Include router
 app.include_router(api_router)
