@@ -82,6 +82,13 @@ export default function Clients() {
 
     // Set payment_date based on product if not manually set
     let submitData = { ...formData };
+    
+    // Clean empty product_id
+    if (!submitData.product_id) {
+      delete submitData.product_id;
+    }
+    
+    // Calculate payment date if product selected and no manual date
     if (submitData.product_id && !submitData.payment_date) {
       const today = new Date();
       const product = products.find(p => p.id === submitData.product_id);
@@ -100,23 +107,33 @@ export default function Clients() {
       }
     }
 
+    // Convert date string to ISO if manually set
+    if (submitData.payment_date && typeof submitData.payment_date === 'string' && submitData.payment_date.length === 10) {
+      submitData.payment_date = new Date(submitData.payment_date + 'T12:00:00Z').toISOString();
+    }
+
+    console.log('Submitting client data:', submitData);
+
     try {
       if (editingClient) {
         await axios.put(`${API}/clients/${editingClient.id}`, submitData, {
-          headers: { Authorization: `Bearer ${token}` }
+          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
         });
         toast.success('Cliente atualizado!');
       } else {
-        await axios.post(`${API}/clients`, submitData, {
-          headers: { Authorization: `Bearer ${token}` }
+        const response = await axios.post(`${API}/clients`, submitData, {
+          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
         });
-        toast.success('Cliente criado!');
+        console.log('Client created:', response.data);
+        toast.success('Cliente criado com sucesso!');
       }
-      fetchClients();
+      await fetchClients();
       setOpen(false);
       resetForm();
     } catch (error) {
-      toast.error('Erro ao salvar cliente');
+      console.error('Error saving client:', error);
+      const errorMsg = error.response?.data?.detail || error.message || 'Erro ao salvar cliente';
+      toast.error(errorMsg);
     }
   };
 
