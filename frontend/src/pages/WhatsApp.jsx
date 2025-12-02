@@ -119,38 +119,27 @@ export default function WhatsApp() {
           <p className="text-slate-400">Gerencie suas instâncias do WhatsApp</p>
         </div>
 
-        {/* Info Card */}
-        <div className="bg-violet-600/10 border border-violet-500/30 rounded-xl p-6 mb-8">
-          <h3 className="text-lg font-bold text-violet-400 mb-2">Sobre as Instâncias</h3>
-          <p className="text-sm text-slate-300">
-            Crie múltiplas instâncias do WhatsApp para escalar suas vendas e atendimentos. 
-            Cada instância é independente e pode ser conectada a um número diferente.
-          </p>
-          <p className="text-xs text-slate-400 mt-2">
-            <strong>Nota:</strong> A integração com Evolution API será configurada em breve. Por enquanto, você pode criar instâncias.
-          </p>
-        </div>
-
         {/* Create Instance Form */}
-        <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-6 mb-8">
-          <h2 className="text-xl font-bold text-white mb-4">Criar Nova Instância</h2>
-          <form onSubmit={createInstance} className="flex gap-4">
+        <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-6 sm:p-8 mb-8">
+          <h2 className="text-xl font-bold text-white mb-2">Conectar WhatsApp</h2>
+          <p className="text-sm text-slate-400 mb-6">
+            Digite um nome para sua instância e clique em criar para gerar o QR Code
+          </p>
+          <form onSubmit={createInstance} className="flex flex-col sm:flex-row gap-4">
             <div className="flex-1">
-              <Label htmlFor="instanceName" className="text-white mb-2">Nome da Instância</Label>
               <Input
                 id="instanceName"
                 placeholder="Ex: Atendimento Principal"
                 value={instanceName}
                 onChange={(e) => setInstanceName(e.target.value)}
+                className="h-12"
                 data-testid="instance-name-input"
               />
             </div>
-            <div className="flex items-end">
-              <Button type="submit" className="bg-emerald-600 hover:bg-emerald-700" data-testid="create-instance-btn">
-                <Plus className="w-4 h-4 mr-2" />
-                Criar Instância
-              </Button>
-            </div>
+            <Button type="submit" className="bg-emerald-600 hover:bg-emerald-700 h-12 px-6" data-testid="create-instance-btn">
+              <Plus className="w-4 h-4 mr-2" />
+              Gerar QR Code
+            </Button>
           </form>
         </div>
 
