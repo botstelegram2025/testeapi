@@ -11,6 +11,7 @@ const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
 export default function Automation() {
   const [settings, setSettings] = useState(null);
+  const [logs, setLogs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [formData, setFormData] = useState({
     auto_send_enabled: true,
@@ -20,6 +21,7 @@ export default function Automation() {
 
   useEffect(() => {
     fetchSettings();
+    fetchLogs();
   }, []);
 
   const fetchSettings = async () => {
