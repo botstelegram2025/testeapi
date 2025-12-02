@@ -100,6 +100,21 @@ export default function WhatsApp() {
     }
   };
 
+  const cleanupInstances = async () => {
+    if (!window.confirm('Deseja remover todas as instâncias desconectadas?')) return;
+
+    try {
+      const token = localStorage.getItem('token');
+      const response = await axios.delete(`${API}/whatsapp/instances/cleanup`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      toast.success(response.data.message);
+      fetchInstances();
+    } catch (error) {
+      toast.error('Erro ao limpar instâncias');
+    }
+  };
+
   const getStatusBadge = (status) => {
     const badges = {
       connected: 'inline-flex items-center rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-semibold text-emerald-600',
