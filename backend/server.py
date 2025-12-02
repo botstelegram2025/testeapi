@@ -537,6 +537,89 @@ async def regenerate_qr_code(instance_id: str, current_user: dict = Depends(get_
     
     return {"message": "QR Code regenerado", "qr_code": qr_code_base64}
 
+# ===== WHATSAPP WEBHOOKS =====
+
+@api_router.post("/whatsapp/webhook/qr-update")
+async def whatsapp_qr_update(data: dict):
+    """Webhook para receber atualizações de QR Code do WhatsApp Service"""
+    instance_id = data.get('instance_id')
+    qr_code = data.get('qr_code')
+    status = data.get('status')
+    
+    if instance_id:
+        await db.whatsapp_instances.update_one(
+            {"id": instance_id},
+            {"$set": {"qr_code": qr_code, "status": status}}
+        )
+        logger.info(f"QR Code atualizado para instância {instance_id}")
+    
+    return {"message": "QR Code atualizado"}
+
+@api_router.post("/whatsapp/webhook/status-update")
+async def whatsapp_status_update(data: dict):
+    """Webhook para receber atualizações de status do WhatsApp Service"""
+    instance_id = data.get('instance_id')
+    status = data.get('status')
+    phone_number = data.get('phone_number')
+    
+    if instance_id:
+        update_data = {"status": status}
+        if phone_number:
+            update_data["phone_number"] = phone_number
+        if status == 'connected':
+            update_data["connected_at"] = datetime.now(timezone.utc).isoformat()
+            update_data["qr_code"] = None
+        
+        await db.whatsapp_instances.update_one(
+            {"id": instance_id},
+            {"$set": update_data}
+        )
+        logger.info(f"Status atualizado para instância {instance_id}: {status}")
+    
+    return {"message": "Status atualizado"}
+
+@api_router.post("/whatsapp/webhook/message")
+async def whatsapp_incoming_message(data: dict):
+    """Webhook para receber mensagens do WhatsApp Service"""
+    instance_id = data.get('instance_id')
+    phone_number = data.get('phone_number')
+    message = data.get('message')
+    
+    logger.info(f"Mensagem recebida na instância {instance_id} de {phone_number}: {message}")
+    
+    # Aqui você pode implementar lógica de resposta automática
+    # Por exemplo, responder com informações de cobranças
+    
+    return {"reply": None}  # Retorne uma mensagem para auto-resposta
+
+@api_router.post("/whatsapp/instances/{instance_id}/send-message")
+async def send_whatsapp_message(instance_id: str, phone_number: str, message: str, current_user: dict = Depends(get_current_user)):
+    """Enviar mensagem via WhatsApp"""
+    # Verificar se a instância pertence ao usuário
+    instance = await db.whatsapp_instances.find_one(
+        {"id": instance_id, "user_id": current_user['id']},
+        {"_id": 0}
+    )
+    
+    if not instance:
+        raise HTTPException(status_code=404, detail="Instância não encontrada")
+    
+    # Enviar mensagem via WhatsApp service
+    async with httpx.AsyncClient() as client:
+        try:
+            response = await client.post(
+                f"{WHATSAPP_SERVICE_URL}/instances/{instance_id}/send",
+                json={"phone_number": phone_number, "message": message},
+                timeout=10.0
+            )
+            
+            if response.status_code != 200:
+                raise HTTPException(status_code=500, detail="Falha ao enviar mensagem")
+            
+            return response.json()
+        except httpx.RequestError as e:
+            raise HTTPException(status_code=503, detail=f"WhatsApp Service indisponível: {str(e)}")
+
 # ===== TELEGRAM CONFIG =====
 
 @api_router.get("/telegram/config")
