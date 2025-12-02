@@ -15,8 +15,7 @@ export default function Automation() {
   const [loading, setLoading] = useState(true);
   const [formData, setFormData] = useState({
     auto_send_enabled: true,
-    send_time: '09:00',
-    auto_renewal_enabled: true
+    send_time: '09:00'
   });
 
   useEffect(() => {
