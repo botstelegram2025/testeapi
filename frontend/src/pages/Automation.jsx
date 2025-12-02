@@ -69,30 +69,6 @@ export default function Automation() {
     }
   };
 
-  const triggerManualSend = async () => {
-    try {
-      const token = localStorage.getItem('token');
-      await axios.post(`${API}/messages/trigger-automatic`, {}, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      toast.success('Processo de envio executado!');
-    } catch (error) {
-      toast.error('Erro ao executar envio');
-    }
-  };
-
-  const triggerManualRenewal = async () => {
-    try {
-      const token = localStorage.getItem('token');
-      await axios.post(`${API}/renewals/trigger-manual`, {}, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      toast.success('Processo de renovação executado!');
-    } catch (error) {
-      toast.error('Erro ao executar renovação');
-    }
-  };
-
   return (
     <div className="flex min-h-screen bg-zinc-950" data-testid="automation-page">
       <Sidebar />
