@@ -1,19 +1,13 @@
 {
   "name": "whatsapp-service",
   "version": "1.0.0",
+  "description": "WhatsApp Service using Baileys for TeleBot Gestor",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "start": "node index.js",
+    "dev": "nodemon index.js"
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
-  "description": "",
-  "dependencies": {
-    "@whiskeysockets/baileys": "^7.0.0-rc.9",
-    "axios": "^1.13.2",
-    "cors": "^2.8.5",
-    "express": "^5.2.1",
-    "qrcode": "^1.5.4"
-  }
+  "keywords": ["whatsapp", "baileys", "telebot"],
+  "author": "TeleBot Gestor",
+  "license": "MIT"
 }
