@@ -209,6 +209,45 @@ export default function Automation() {
                 </p>
               </div>
             </div>
+
+            {/* Logs Section */}
+            <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-6 sm:p-8">
+              <h2 className="text-xl font-bold text-white mb-6 flex items-center justify-between">
+                <span>Histórico de Envios</span>
+                <button onClick={fetchLogs} className="text-sm text-violet-500 hover:text-violet-400">
+                  Atualizar
+                </button>
+              </h2>
+              
+              {logs.length === 0 ? (
+                <p className="text-slate-400 text-center py-8">Nenhum envio registrado ainda</p>
+              ) : (
+                <div className="space-y-3 max-h-96 overflow-y-auto">
+                  {logs.map((log, index) => (
+                    <div key={index} className="flex items-center justify-between p-4 bg-zinc-800 rounded-lg">
+                      <div className="flex-1">
+                        <p className="text-white font-medium">{log.client_name}</p>
+                        <p className="text-xs text-slate-400 mt-1">
+                          {new Date(log.created_at).toLocaleString('pt-BR')}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <span className="text-sm text-slate-400">{log.platform}</span>
+                        <span className={`inline-flex items-center rounded-full px-2 py-1 text-xs font-semibold ${
+                          log.status === 'sent' 
+                            ? 'bg-emerald-500/10 text-emerald-600 border border-emerald-500/30' 
+                            : log.status === 'failed'
+                            ? 'bg-rose-500/10 text-rose-600 border border-rose-500/30'
+                            : 'bg-amber-500/10 text-amber-600 border border-amber-500/30'
+                        }`}>
+                          {log.status === 'sent' ? 'Enviado' : log.status === 'failed' ? 'Falhou' : 'Pendente'}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         )}
       </main>
