@@ -7,7 +7,7 @@ export default function Plans() {
   const user = JSON.parse(localStorage.getItem('user') || '{}');
 
   const handleUpgrade = () => {
-    toast.info('Integração com Mercado Pago em breve!');
+    navigate('/checkout');
   };
 
   return (
