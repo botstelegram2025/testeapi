@@ -104,44 +104,67 @@ export default function Dashboard() {
               })}
             </div>
 
+            {/* Clientes Prestes a Vencer */}
+            {stats?.clientes_prestes_vencer && stats.clientes_prestes_vencer.length > 0 && (
+              <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-6 mb-8">
+                <h2 className="text-xl font-bold text-white mb-4">Clientes Prestes a Vencer</h2>
+                <div className="space-y-3">
+                  {stats.clientes_prestes_vencer.map((client) => (
+                    <div key={client.id} className="flex items-center justify-between p-4 bg-zinc-800 rounded-lg">
+                      <div>
+                        <p className="text-white font-medium">{client.name}</p>
+                        <p className="text-sm text-slate-400">
+                          Vence em {client.days_remaining} {client.days_remaining === 1 ? 'dia' : 'dias'}
+                        </p>
+                      </div>
+                      <div className="text-right">
+                        <p className="text-emerald-500 font-bold">R$ {client.amount.toFixed(2)}</p>
+                        <p className="text-xs text-slate-400">{new Date(client.payment_date).toLocaleDateString('pt-BR')}</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {/* Quick Actions */}
             <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-6">
               <h2 className="text-xl font-bold text-white mb-6">Ações Rápidas</h2>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <button
                   onClick={() => navigate('/clients')}
-                  className="flex items-center justify-between p-4 bg-zinc-800 border border-zinc-700 rounded-lg hover:border-violet-500 transition-colors"
+                  className="flex flex-col items-center justify-center p-6 bg-zinc-800 border border-zinc-700 rounded-lg hover:border-violet-500 transition-colors"
                   data-testid="quick-action-clients"
                 >
-                  <div className="flex items-center">
-                    <Users className="w-6 h-6 text-violet-500 mr-3" />
-                    <span className="text-white font-medium">Gerenciar Clientes</span>
-                  </div>
-                  <span className="text-2xl">→</span>
+                  <Users className="w-8 h-8 text-violet-500 mb-2" />
+                  <span className="text-white font-medium text-center">Clientes</span>
                 </button>
 
                 <button
-                  onClick={() => navigate('/charges')}
-                  className="flex items-center justify-between p-4 bg-zinc-800 border border-zinc-700 rounded-lg hover:border-violet-500 transition-colors"
-                  data-testid="quick-action-charges"
+                  onClick={() => navigate('/products')}
+                  className="flex flex-col items-center justify-center p-6 bg-zinc-800 border border-zinc-700 rounded-lg hover:border-violet-500 transition-colors"
+                  data-testid="quick-action-products"
                 >
-                  <div className="flex items-center">
-                    <DollarSign className="w-6 h-6 text-emerald-500 mr-3" />
-                    <span className="text-white font-medium">Ver Cobranças</span>
-                  </div>
-                  <span className="text-2xl">→</span>
+                  <DollarSign className="w-8 h-8 text-emerald-500 mb-2" />
+                  <span className="text-white font-medium text-center">Produtos</span>
+                </button>
+
+                <button
+                  onClick={() => navigate('/templates')}
+                  className="flex flex-col items-center justify-center p-6 bg-zinc-800 border border-zinc-700 rounded-lg hover:border-violet-500 transition-colors"
+                  data-testid="quick-action-templates"
+                >
+                  <MessageSquare className="w-8 h-8 text-sky-500 mb-2" />
+                  <span className="text-white font-medium text-center">Templates</span>
                 </button>
 
                 <button
                   onClick={() => navigate('/whatsapp')}
-                  className="flex items-center justify-between p-4 bg-zinc-800 border border-zinc-700 rounded-lg hover:border-violet-500 transition-colors"
+                  className="flex flex-col items-center justify-center p-6 bg-zinc-800 border border-zinc-700 rounded-lg hover:border-violet-500 transition-colors"
                   data-testid="quick-action-whatsapp"
                 >
-                  <div className="flex items-center">
-                    <MessageSquare className="w-6 h-6 text-emerald-500 mr-3" />
-                    <span className="text-white font-medium">WhatsApp API</span>
-                  </div>
-                  <span className="text-2xl">→</span>
+                  <MessageSquare className="w-8 h-8 text-emerald-500 mb-2" />
+                  <span className="text-white font-medium text-center">WhatsApp</span>
                 </button>
               </div>
             </div>
