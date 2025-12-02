@@ -148,19 +148,6 @@ export default function Automation() {
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between p-4 bg-zinc-800 rounded-lg">
-                    <div>
-                      <Label className="text-white text-base">Renovação Automática</Label>
-                      <p className="text-sm text-slate-400 mt-1">Renovar clientes automaticamente no vencimento</p>
-                    </div>
-                    <input
-                      type="checkbox"
-                      checked={formData.auto_renewal_enabled}
-                      onChange={(e) => setFormData({...formData, auto_renewal_enabled: e.target.checked})}
-                      className="w-6 h-6"
-                      data-testid="auto-renewal-toggle"
-                    />
-                  </div>
                 </div>
 
                 <Button type="submit" className="w-full bg-violet-600 hover:bg-violet-700" data-testid="save-settings-btn">
@@ -168,46 +155,6 @@ export default function Automation() {
                   Salvar Configurações
                 </Button>
               </form>
-            </div>
-
-            <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-8">
-              <h2 className="text-xl font-bold text-white mb-6 flex items-center">
-                <Zap className="w-6 h-6 mr-3 text-amber-500" />
-                Ações Manuais (Teste)
-              </h2>
-              
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <Button
-                  onClick={triggerManualSend}
-                  className="bg-emerald-600 hover:bg-emerald-700 h-24"
-                  data-testid="trigger-send-btn"
-                >
-                  <div className="text-center">
-                    <RefreshCw className="w-6 h-6 mx-auto mb-2" />
-                    <p>Executar Envio de Mensagens</p>
-                    <p className="text-xs opacity-75">Processar e enviar agora</p>
-                  </div>
-                </Button>
-
-                <Button
-                  onClick={triggerManualRenewal}
-                  className="bg-sky-600 hover:bg-sky-700 h-24"
-                  data-testid="trigger-renewal-btn"
-                >
-                  <div className="text-center">
-                    <RefreshCw className="w-6 h-6 mx-auto mb-2" />
-                    <p>Executar Renovações</p>
-                    <p className="text-xs opacity-75">Renovar clientes agora</p>
-                  </div>
-                </Button>
-              </div>
-
-              <div className="mt-6 p-4 bg-amber-500/10 border border-amber-500/30 rounded-lg">
-                <p className="text-sm text-amber-400">
-                  <strong>Nota:</strong> Estes botões executam os processos manualmente para teste. 
-                  Em produção, os processos rodam automaticamente nos horários configurados.
-                </p>
-              </div>
             </div>
 
             {/* Logs Section */}
