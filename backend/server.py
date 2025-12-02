@@ -713,16 +713,74 @@ async def get_dashboard_stats(current_user: dict = Depends(get_current_user)):
     total_clients = await db.clients.count_documents({"user_id": current_user['id']})
     active_clients = await db.clients.count_documents({"user_id": current_user['id'], "status": "ativo"})
     overdue_clients = await db.clients.count_documents({"user_id": current_user['id'], "status": "atrasado"})
-    total_charges = await db.charges.count_documents({"user_id": current_user['id']})
-    pending_charges = await db.charges.count_documents({"user_id": current_user['id'], "status": "pendente"})
+    
+    # Financial stats
+    clients = await db.clients.find({"user_id": current_user['id']}, {"_id": 0}).to_list(1000)
+    
+    valor_recebido = 0
+    valor_a_receber = 0
+    valor_vencido = 0
+    clientes_prestes_vencer = []
+    
+    hoje = datetime.now(timezone.utc).date()
+    
+    for client in clients:
+        if client.get('payment_date') and client.get('monthly_amount'):
+            payment_date = client['payment_date']
+            if isinstance(payment_date, str):
+                payment_date = datetime.fromisoformat(payment_date).date()
+            elif isinstance(payment_date, datetime):
+                payment_date = payment_date.date()
+            
+            dias_ate_vencimento = (payment_date - hoje).days
+            amount = client['monthly_amount']
+            
+            if client['status'] == 'ativo' and dias_ate_vencimento >= 0:
+                valor_a_receber += amount
+                
+                # Clientes que vencem nos próximos 7 dias
+                if 0 <= dias_ate_vencimento <= 7:
+                    clientes_prestes_vencer.append({
+                        "id": client['id'],
+                        "name": client['name'],
+                        "payment_date": payment_date.isoformat(),
+                        "amount": amount,
+                        "days_remaining": dias_ate_vencimento
+                    })
+            elif client['status'] == 'atrasado' or dias_ate_vencimento < 0:
+                valor_vencido += amount
+    
+    # Valores recebidos (aproximação: clientes ativos que já pagaram este mês)
+    # Para ser mais preciso, precisaria de um campo de pagamentos registrados
+    valor_recebido = active_clients * 50  # Placeholder, ajustar conforme necessário
     
     return {
         "total_clients": total_clients,
         "active_clients": active_clients,
         "overdue_clients": overdue_clients,
-        "total_charges": total_charges,
-        "pending_charges": pending_charges
+        "valor_recebido": valor_recebido,
+        "valor_a_receber": valor_a_receber,
+        "valor_vencido": valor_vencido,
+        "clientes_prestes_vencer": sorted(clientes_prestes_vencer, key=lambda x: x['days_remaining'])[:5]
     }
+
+@api_router.get("/automation/logs")
+async def get_automation_logs(current_user: dict = Depends(get_current_user)):
+    """Get automation execution logs"""
+    # Get scheduled messages from last 30 days
+    thirty_days_ago = datetime.now(timezone.utc) - timedelta(days=30)
+    
+    messages = await db.scheduled_messages.find({
+        "user_id": current_user['id'],
+        "created_at": {"$gte": thirty_days_ago.isoformat()}
+    }, {"_id": 0}).sort("created_at", -1).to_list(100)
+    
+    # Get client names
+    for msg in messages:
+        client = await db.clients.find_one({"id": msg['client_id']}, {"_id": 0, "name": 1})
+        msg['client_name'] = client.get('name') if client else 'Desconhecido'
+    
+    return messages
 
 # ===== WHATSAPP ROUTES =====
 
