@@ -213,6 +213,285 @@ class AutomationSettings(BaseModel):
     auto_renewal_enabled: bool = True
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
+# ===== SCHEDULER =====
+
+scheduler = AsyncIOScheduler()
+
+def replace_template_variables(template: str, client: dict, amount: float = 0, due_date: str = "") -> str:
+    """Replace template variables with actual values"""
+    replacements = {
+        '{name}': client.get('name', ''),
+        '{phone}': client.get('phone', ''),
+        '{amount}': f"{amount:.2f}",
+        '{date}': due_date,
+        '{status}': client.get('status', '')
+    }
+    
+    result = template
+    for key, value in replacements.items():
+        result = result.replace(key, str(value))
+    
+    return result
+
+async def process_automatic_messages():
+    """Process and send automatic messages based on templates and schedules"""
+    try:
+        logger.info("Running automatic message processor...")
+        
+        # Get all users with automation enabled
+        users = await db.users.find({}, {"_id": 0}).to_list(1000)
+        
+        for user in users:
+            user_id = user['id']
+            
+            # Get automation settings
+            settings = await db.automation_settings.find_one({"user_id": user_id}, {"_id": 0})
+            if not settings or not settings.get('auto_send_enabled'):
+                continue
+            
+            # Get active templates
+            templates = await db.message_templates.find({
+                "user_id": user_id,
+                "active": True,
+                "template_type": "charge_reminder"
+            }, {"_id": 0}).to_list(100)
+            
+            # Get clients with notifications enabled
+            clients = await db.clients.find({
+                "user_id": user_id,
+                "notifications_enabled": {"$ne": False}
+            }, {"_id": 0}).to_list(1000)
+            
+            today = datetime.now(timezone.utc).date()
+            
+            for client in clients:
+                if not client.get('payment_date'):
+                    continue
+                
+                payment_date = client['payment_date']
+                if isinstance(payment_date, str):
+                    payment_date = datetime.fromisoformat(payment_date).date()
+                elif isinstance(payment_date, datetime):
+                    payment_date = payment_date.date()
+                
+                days_diff = (payment_date - today).days
+                
+                # Find matching template
+                for template in templates:
+                    if template.get('days_before') == days_diff:
+                        # Check if message already scheduled for today
+                        existing = await db.scheduled_messages.find_one({
+                            "client_id": client['id'],
+                            "template_id": template['id'],
+                            "status": {"$in": ["pending", "sent"]},
+                            "scheduled_time": {
+                                "$gte": datetime.combine(today, datetime.min.time()),
+                                "$lt": datetime.combine(today + timedelta(days=1), datetime.min.time())
+                            }
+                        })
+                        
+                        if not existing:
+                            # Create scheduled message
+                            message_content = replace_template_variables(
+                                template['content'],
+                                client,
+                                client.get('monthly_amount', 0),
+                                payment_date.strftime('%d/%m/%Y')
+                            )
+                            
+                            scheduled_msg = ScheduledMessage(
+                                user_id=user_id,
+                                client_id=client['id'],
+                                template_id=template['id'],
+                                scheduled_time=datetime.now(timezone.utc),
+                                platform="whatsapp"
+                            )
+                            
+                            doc = scheduled_msg.model_dump()
+                            doc['scheduled_time'] = doc['scheduled_time'].isoformat()
+                            doc['created_at'] = doc['created_at'].isoformat()
+                            
+                            await db.scheduled_messages.insert_one(doc)
+                            
+                            # Send message via WhatsApp
+                            try:
+                                instances = await db.whatsapp_instances.find({
+                                    "user_id": user_id,
+                                    "status": "connected"
+                                }, {"_id": 0}).to_list(1)
+                                
+                                if instances:
+                                    instance = instances[0]
+                                    async with httpx.AsyncClient() as http_client:
+                                        await http_client.post(
+                                            f"{WHATSAPP_SERVICE_URL}/instances/{instance['id']}/send",
+                                            json={
+                                                "phone_number": client['phone'],
+                                                "message": message_content
+                                            },
+                                            timeout=10.0
+                                        )
+                                    
+                                    # Update status
+                                    await db.scheduled_messages.update_one(
+                                        {"id": scheduled_msg.id},
+                                        {"$set": {
+                                            "status": "sent",
+                                            "sent_at": datetime.now(timezone.utc).isoformat()
+                                        }}
+                                    )
+                                    
+                                    logger.info(f"Message sent to {client['name']}")
+                            except Exception as e:
+                                logger.error(f"Failed to send message: {str(e)}")
+                                await db.scheduled_messages.update_one(
+                                    {"id": scheduled_msg.id},
+                                    {"$set": {"status": "failed"}}
+                                )
+        
+        logger.info("Automatic message processing completed")
+    except Exception as e:
+        logger.error(f"Error in automatic message processor: {str(e)}")
+
+async def process_renewals():
+    """Process automatic client renewals"""
+    try:
+        logger.info("Running renewal processor...")
+        
+        today = datetime.now(timezone.utc).date()
+        
+        # Get clients due for renewal
+        clients = await db.clients.find({
+            "status": "ativo",
+            "product_id": {"$exists": True}
+        }, {"_id": 0}).to_list(1000)
+        
+        for client in clients:
+            if not client.get('payment_date') or not client.get('product_id'):
+                continue
+            
+            payment_date = client['payment_date']
+            if isinstance(payment_date, str):
+                payment_date = datetime.fromisoformat(payment_date).date()
+            elif isinstance(payment_date, datetime):
+                payment_date = payment_date.date()
+            
+            # Check if renewal is due today
+            if payment_date == today:
+                # Get product details
+                product = await db.products.find_one({"id": client['product_id']}, {"_id": 0})
+                if not product:
+                    continue
+                
+                # Get user automation settings
+                settings = await db.automation_settings.find_one({"user_id": client['user_id']}, {"_id": 0})
+                if not settings or not settings.get('auto_renewal_enabled'):
+                    continue
+                
+                # Calculate next renewal date based on plan type
+                plan_days = {
+                    "monthly": 30,
+                    "bimonthly": 60,
+                    "quarterly": 90,
+                    "semiannual": 180,
+                    "annual": 365
+                }
+                
+                days_to_add = plan_days.get(product['plan_type'], 30)
+                next_payment_date = payment_date + timedelta(days=days_to_add)
+                
+                # Create renewal record
+                renewal = ClientRenewal(
+                    client_id=client['id'],
+                    product_id=product['id'],
+                    renewal_date=datetime.now(timezone.utc),
+                    amount=product['price'],
+                    status="completed"
+                )
+                
+                doc = renewal.model_dump()
+                doc['renewal_date'] = doc['renewal_date'].isoformat()
+                doc['created_at'] = doc['created_at'].isoformat()
+                
+                await db.client_renewals.insert_one(doc)
+                
+                # Update client payment date
+                await db.clients.update_one(
+                    {"id": client['id']},
+                    {"$set": {"payment_date": next_payment_date.isoformat()}}
+                )
+                
+                # Send renewal notification
+                renewal_template = await db.message_templates.find_one({
+                    "user_id": client['user_id'],
+                    "template_type": "renewal",
+                    "active": True
+                }, {"_id": 0})
+                
+                if renewal_template:
+                    message = replace_template_variables(
+                        renewal_template['content'],
+                        client,
+                        product['price'],
+                        next_payment_date.strftime('%d/%m/%Y')
+                    )
+                    
+                    # Send via WhatsApp
+                    try:
+                        instances = await db.whatsapp_instances.find({
+                            "user_id": client['user_id'],
+                            "status": "connected"
+                        }, {"_id": 0}).to_list(1)
+                        
+                        if instances:
+                            instance = instances[0]
+                            async with httpx.AsyncClient() as http_client:
+                                await http_client.post(
+                                    f"{WHATSAPP_SERVICE_URL}/instances/{instance['id']}/send",
+                                    json={
+                                        "phone_number": client['phone'],
+                                        "message": message
+                                    },
+                                    timeout=10.0
+                                )
+                            
+                            await db.client_renewals.update_one(
+                                {"id": renewal.id},
+                                {"$set": {"notified": True}}
+                            )
+                            
+                            logger.info(f"Renewal notification sent to {client['name']}")
+                    except Exception as e:
+                        logger.error(f"Failed to send renewal notification: {str(e)}")
+                
+                logger.info(f"Client {client['name']} renewed until {next_payment_date}")
+        
+        logger.info("Renewal processing completed")
+    except Exception as e:
+        logger.error(f"Error in renewal processor: {str(e)}")
+
+# Schedule jobs
+def start_scheduler():
+    """Start the scheduler with jobs"""
+    # Run automatic messages at 9 AM Brasilia time
+    scheduler.add_job(
+        process_automatic_messages,
+        CronTrigger(hour=9, minute=0, timezone=pytz.timezone('America/Sao_Paulo')),
+        id='automatic_messages',
+        replace_existing=True
+    )
+    
+    # Run renewals at 8 AM Brasilia time
+    scheduler.add_job(
+        process_renewals,
+        CronTrigger(hour=8, minute=0, timezone=pytz.timezone('America/Sao_Paulo')),
+        id='automatic_renewals',
+        replace_existing=True
+    )
+    
+    scheduler.start()
+    logger.info("Scheduler started with automatic jobs")
+
 # ===== AUTH HELPERS =====
 
 def verify_password(plain_password, hashed_password):
