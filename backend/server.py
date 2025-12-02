@@ -142,6 +142,73 @@ class Transaction(BaseModel):
     payment_method: str  # pix, credit_card
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
+class Product(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    user_id: str
+    name: str
+    description: str = ""
+    price: float
+    plan_type: str = "monthly"  # monthly, bimonthly, quarterly, semiannual, annual
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+class ProductCreate(BaseModel):
+    name: str
+    description: str = ""
+    price: float
+    plan_type: str = "monthly"
+
+class MessageTemplate(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    user_id: str
+    name: str
+    content: str
+    template_type: str  # charge_reminder, renewal, custom
+    days_before: Optional[int] = None  # -2, -1, 0, 1, 2 (negative = after due date)
+    active: bool = True
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+class TemplateCreate(BaseModel):
+    name: str
+    content: str
+    template_type: str
+    days_before: Optional[int] = None
+    active: bool = True
+
+class ClientRenewal(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    client_id: str
+    product_id: str
+    renewal_date: datetime
+    amount: float
+    status: str = "pending"  # pending, completed, failed
+    notified: bool = False
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+class ScheduledMessage(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    user_id: str
+    client_id: str
+    template_id: str
+    scheduled_time: datetime
+    status: str = "pending"  # pending, sent, failed
+    platform: str = "whatsapp"  # whatsapp, telegram
+    sent_at: Optional[datetime] = None
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+class AutomationSettings(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    user_id: str
+    auto_send_enabled: bool = True
+    send_time: str = "09:00"  # HH:MM format
+    timezone: str = "America/Sao_Paulo"
+    auto_renewal_enabled: bool = True
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
 # ===== AUTH HELPERS =====
 
 def verify_password(plain_password, hashed_password):
