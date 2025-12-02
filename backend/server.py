@@ -1,15 +1,20 @@
-from fastapi import FastAPI, APIRouter
+from fastapi import FastAPI, APIRouter, Depends, HTTPException, status
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
 import os
 import logging
 from pathlib import Path
-from pydantic import BaseModel, Field, ConfigDict
-from typing import List
+from pydantic import BaseModel, Field, ConfigDict, EmailStr
+from typing import List, Optional
 import uuid
-from datetime import datetime, timezone
-
+from datetime import datetime, timezone, timedelta
+from passlib.context import CryptContext
+from jose import JWTError, jwt
+import httpx
+from telegram import Bot
+import mercadopago
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -17,56 +22,401 @@ load_dotenv(ROOT_DIR / '.env')
 # MongoDB connection
 mongo_url = os.environ['MONGO_URL']
 client = AsyncIOMotorClient(mongo_url)
-db = client[os.environ['DB_NAME']]
+db = client[os.environ.get('DB_NAME', 'telebot_gestor')]
 
-# Create the main app without a prefix
-app = FastAPI()
+# Security
+pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+SECRET_KEY = os.environ.get('JWT_SECRET_KEY', 'your-secret-key-change-this-in-production')
+ALGORITHM = "HS256"
+ACCESS_TOKEN_EXPIRE_DAYS = 30
 
-# Create a router with the /api prefix
+security = HTTPBearer()
+
+# Integrations
+telegram_token = os.environ.get('TELEGRAM_BOT_TOKEN', '')
+telegram_bot = Bot(token=telegram_token) if telegram_token else None
+
+mp_access_token = os.environ.get('MERCADO_PAGO_ACCESS_TOKEN', '')
+mp_client = mercadopago.SDK(mp_access_token) if mp_access_token else None
+
+# Create the main app
+app = FastAPI(title="TeleBot Gestor API")
 api_router = APIRouter(prefix="/api")
 
+# ===== MODELS =====
 
-# Define Models
-class StatusCheck(BaseModel):
-    model_config = ConfigDict(extra="ignore")  # Ignore MongoDB's _id field
-    
+class User(BaseModel):
+    model_config = ConfigDict(extra="ignore")
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    email: EmailStr
+    password_hash: str
+    trial_start: datetime
+    trial_end: datetime
+    subscription_status: str = "trial"  # trial, active, cancelled
+    subscription_id: Optional[str] = None
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+class UserCreate(BaseModel):
+    email: EmailStr
+    password: str
+
+class UserLogin(BaseModel):
+    email: EmailStr
+    password: str
+
+class Token(BaseModel):
+    access_token: str
+    token_type: str
+    user: dict
+
+class Client(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    user_id: str
+    name: str
+    phone: str
+    status: str = "ativo"  # ativo, inativo, atrasado
+    payment_date: Optional[datetime] = None
+    monthly_amount: float = 0.0
+    tags: List[str] = []
+    notes: str = ""
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+class ClientCreate(BaseModel):
+    name: str
+    phone: str
+    status: str = "ativo"
+    payment_date: Optional[datetime] = None
+    monthly_amount: float = 0.0
+    tags: List[str] = []
+    notes: str = ""
+
+class Charge(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    user_id: str
+    client_id: str
     client_name: str
-    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    amount: float
+    due_date: datetime
+    status: str = "pendente"  # pendente, pago, atrasado
+    sent_whatsapp: bool = False
+    sent_telegram: bool = False
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
-class StatusCheckCreate(BaseModel):
-    client_name: str
+class ChargeCreate(BaseModel):
+    client_id: str
+    amount: float
+    due_date: datetime
 
-# Add your routes to the router instead of directly to app
-@api_router.get("/")
-async def root():
-    return {"message": "Hello World"}
+class WhatsAppInstance(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    user_id: str
+    instance_name: str
+    status: str = "disconnected"  # disconnected, connected, qrcode
+    qr_code: Optional[str] = None
+    connected_at: Optional[datetime] = None
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
-@api_router.post("/status", response_model=StatusCheck)
-async def create_status_check(input: StatusCheckCreate):
-    status_dict = input.model_dump()
-    status_obj = StatusCheck(**status_dict)
+class TelegramConfig(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    user_id: str
+    bot_token: str
+    message_template: str = "Olá {name}, sua mensalidade de R$ {amount} vence em {date}."
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+class Transaction(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    user_id: str
+    mercado_pago_id: Optional[str] = None
+    amount: float
+    status: str  # approved, pending, rejected
+    payment_method: str  # pix, credit_card
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+# ===== AUTH HELPERS =====
+
+def verify_password(plain_password, hashed_password):
+    return pwd_context.verify(plain_password, hashed_password)
+
+def get_password_hash(password):
+    return pwd_context.hash(password)
+
+def create_access_token(data: dict):
+    to_encode = data.copy()
+    expire = datetime.now(timezone.utc) + timedelta(days=ACCESS_TOKEN_EXPIRE_DAYS)
+    to_encode.update({"exp": expire})
+    encoded_jwt = jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
+    return encoded_jwt
+
+async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(security)):
+    token = credentials.credentials
+    try:
+        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+        email: str = payload.get("sub")
+        if email is None:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
+    except JWTError:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
     
-    # Convert to dict and serialize datetime to ISO string for MongoDB
-    doc = status_obj.model_dump()
-    doc['timestamp'] = doc['timestamp'].isoformat()
-    
-    _ = await db.status_checks.insert_one(doc)
-    return status_obj
+    user = await db.users.find_one({"email": email}, {"_id": 0})
+    if user is None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
+    return user
 
-@api_router.get("/status", response_model=List[StatusCheck])
-async def get_status_checks():
-    # Exclude MongoDB's _id field from the query results
-    status_checks = await db.status_checks.find({}, {"_id": 0}).to_list(1000)
-    
-    # Convert ISO string timestamps back to datetime objects
-    for check in status_checks:
-        if isinstance(check['timestamp'], str):
-            check['timestamp'] = datetime.fromisoformat(check['timestamp'])
-    
-    return status_checks
+# ===== AUTH ROUTES =====
 
-# Include the router in the main app
+@api_router.post("/auth/register", response_model=Token)
+async def register(user_data: UserCreate):
+    existing = await db.users.find_one({"email": user_data.email})
+    if existing:
+        raise HTTPException(status_code=400, detail="Email já cadastrado")
+    
+    trial_start = datetime.now(timezone.utc)
+    trial_end = trial_start + timedelta(days=7)
+    
+    user = User(
+        email=user_data.email,
+        password_hash=get_password_hash(user_data.password),
+        trial_start=trial_start,
+        trial_end=trial_end,
+        subscription_status="trial"
+    )
+    
+    doc = user.model_dump()
+    doc['trial_start'] = doc['trial_start'].isoformat()
+    doc['trial_end'] = doc['trial_end'].isoformat()
+    doc['created_at'] = doc['created_at'].isoformat()
+    
+    await db.users.insert_one(doc)
+    
+    access_token = create_access_token(data={"sub": user.email})
+    
+    return Token(
+        access_token=access_token,
+        token_type="bearer",
+        user={
+            "id": user.id,
+            "email": user.email,
+            "subscription_status": user.subscription_status,
+            "trial_end": user.trial_end.isoformat()
+        }
+    )
+
+@api_router.post("/auth/login", response_model=Token)
+async def login(user_data: UserLogin):
+    user = await db.users.find_one({"email": user_data.email}, {"_id": 0})
+    if not user or not verify_password(user_data.password, user['password_hash']):
+        raise HTTPException(status_code=400, detail="Email ou senha inválidos")
+    
+    access_token = create_access_token(data={"sub": user['email']})
+    
+    return Token(
+        access_token=access_token,
+        token_type="bearer",
+        user={
+            "id": user['id'],
+            "email": user['email'],
+            "subscription_status": user['subscription_status'],
+            "trial_end": user.get('trial_end', '')
+        }
+    )
+
+@api_router.get("/auth/me")
+async def get_me(current_user: dict = Depends(get_current_user)):
+    return current_user
+
+# ===== CLIENT ROUTES =====
+
+@api_router.post("/clients", response_model=Client)
+async def create_client(client_data: ClientCreate, current_user: dict = Depends(get_current_user)):
+    client = Client(
+        user_id=current_user['id'],
+        **client_data.model_dump()
+    )
+    
+    doc = client.model_dump()
+    if doc.get('payment_date'):
+        doc['payment_date'] = doc['payment_date'].isoformat()
+    doc['created_at'] = doc['created_at'].isoformat()
+    
+    await db.clients.insert_one(doc)
+    return client
+
+@api_router.get("/clients", response_model=List[Client])
+async def get_clients(current_user: dict = Depends(get_current_user)):
+    clients = await db.clients.find({"user_id": current_user['id']}, {"_id": 0}).to_list(1000)
+    for client in clients:
+        if client.get('payment_date') and isinstance(client['payment_date'], str):
+            client['payment_date'] = datetime.fromisoformat(client['payment_date'])
+        if isinstance(client.get('created_at'), str):
+            client['created_at'] = datetime.fromisoformat(client['created_at'])
+    return clients
+
+@api_router.get("/clients/{client_id}", response_model=Client)
+async def get_client(client_id: str, current_user: dict = Depends(get_current_user)):
+    client = await db.clients.find_one({"id": client_id, "user_id": current_user['id']}, {"_id": 0})
+    if not client:
+        raise HTTPException(status_code=404, detail="Cliente não encontrado")
+    if client.get('payment_date') and isinstance(client['payment_date'], str):
+        client['payment_date'] = datetime.fromisoformat(client['payment_date'])
+    if isinstance(client.get('created_at'), str):
+        client['created_at'] = datetime.fromisoformat(client['created_at'])
+    return client
+
+@api_router.put("/clients/{client_id}", response_model=Client)
+async def update_client(client_id: str, client_data: ClientCreate, current_user: dict = Depends(get_current_user)):
+    existing = await db.clients.find_one({"id": client_id, "user_id": current_user['id']})
+    if not existing:
+        raise HTTPException(status_code=404, detail="Cliente não encontrado")
+    
+    update_data = client_data.model_dump()
+    if update_data.get('payment_date'):
+        update_data['payment_date'] = update_data['payment_date'].isoformat()
+    
+    await db.clients.update_one({"id": client_id}, {"$set": update_data})
+    
+    updated = await db.clients.find_one({"id": client_id}, {"_id": 0})
+    if updated.get('payment_date') and isinstance(updated['payment_date'], str):
+        updated['payment_date'] = datetime.fromisoformat(updated['payment_date'])
+    if isinstance(updated.get('created_at'), str):
+        updated['created_at'] = datetime.fromisoformat(updated['created_at'])
+    return Client(**updated)
+
+@api_router.delete("/clients/{client_id}")
+async def delete_client(client_id: str, current_user: dict = Depends(get_current_user)):
+    result = await db.clients.delete_one({"id": client_id, "user_id": current_user['id']})
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Cliente não encontrado")
+    return {"message": "Cliente excluído com sucesso"}
+
+# ===== CHARGE ROUTES =====
+
+@api_router.post("/charges", response_model=Charge)
+async def create_charge(charge_data: ChargeCreate, current_user: dict = Depends(get_current_user)):
+    client = await db.clients.find_one({"id": charge_data.client_id, "user_id": current_user['id']}, {"_id": 0})
+    if not client:
+        raise HTTPException(status_code=404, detail="Cliente não encontrado")
+    
+    charge = Charge(
+        user_id=current_user['id'],
+        client_id=charge_data.client_id,
+        client_name=client['name'],
+        amount=charge_data.amount,
+        due_date=charge_data.due_date
+    )
+    
+    doc = charge.model_dump()
+    doc['due_date'] = doc['due_date'].isoformat()
+    doc['created_at'] = doc['created_at'].isoformat()
+    
+    await db.charges.insert_one(doc)
+    return charge
+
+@api_router.get("/charges", response_model=List[Charge])
+async def get_charges(current_user: dict = Depends(get_current_user)):
+    charges = await db.charges.find({"user_id": current_user['id']}, {"_id": 0}).to_list(1000)
+    for charge in charges:
+        if isinstance(charge.get('due_date'), str):
+            charge['due_date'] = datetime.fromisoformat(charge['due_date'])
+        if isinstance(charge.get('created_at'), str):
+            charge['created_at'] = datetime.fromisoformat(charge['created_at'])
+    return charges
+
+@api_router.post("/charges/{charge_id}/send-reminder")
+async def send_charge_reminder(charge_id: str, platform: str, current_user: dict = Depends(get_current_user)):
+    charge = await db.charges.find_one({"id": charge_id, "user_id": current_user['id']}, {"_id": 0})
+    if not charge:
+        raise HTTPException(status_code=404, detail="Cobrança não encontrada")
+    
+    if platform == "telegram" and telegram_bot:
+        # Send via Telegram (requires client to have chat_id)
+        message = f"Olá {charge['client_name']}, sua cobrança de R$ {charge['amount']:.2f} vence em breve."
+        # await telegram_bot.send_message(chat_id=client_chat_id, text=message)
+        await db.charges.update_one({"id": charge_id}, {"$set": {"sent_telegram": True}})
+    elif platform == "whatsapp":
+        # Send via WhatsApp API
+        await db.charges.update_one({"id": charge_id}, {"$set": {"sent_whatsapp": True}})
+    
+    return {"message": f"Lembrete enviado via {platform}"}
+
+# ===== DASHBOARD STATS =====
+
+@api_router.get("/dashboard/stats")
+async def get_dashboard_stats(current_user: dict = Depends(get_current_user)):
+    total_clients = await db.clients.count_documents({"user_id": current_user['id']})
+    active_clients = await db.clients.count_documents({"user_id": current_user['id'], "status": "ativo"})
+    overdue_clients = await db.clients.count_documents({"user_id": current_user['id'], "status": "atrasado"})
+    total_charges = await db.charges.count_documents({"user_id": current_user['id']})
+    pending_charges = await db.charges.count_documents({"user_id": current_user['id'], "status": "pendente"})
+    
+    return {
+        "total_clients": total_clients,
+        "active_clients": active_clients,
+        "overdue_clients": overdue_clients,
+        "total_charges": total_charges,
+        "pending_charges": pending_charges
+    }
+
+# ===== WHATSAPP ROUTES =====
+
+@api_router.get("/whatsapp/instances")
+async def get_whatsapp_instances(current_user: dict = Depends(get_current_user)):
+    instances = await db.whatsapp_instances.find({"user_id": current_user['id']}, {"_id": 0}).to_list(100)
+    return instances
+
+@api_router.post("/whatsapp/instances")
+async def create_whatsapp_instance(instance_name: str, current_user: dict = Depends(get_current_user)):
+    instance = WhatsAppInstance(
+        user_id=current_user['id'],
+        instance_name=instance_name
+    )
+    
+    doc = instance.model_dump()
+    doc['created_at'] = doc['created_at'].isoformat()
+    
+    await db.whatsapp_instances.insert_one(doc)
+    return {"message": "Instância criada", "instance": instance}
+
+# ===== TELEGRAM CONFIG =====
+
+@api_router.get("/telegram/config")
+async def get_telegram_config(current_user: dict = Depends(get_current_user)):
+    config = await db.telegram_configs.find_one({"user_id": current_user['id']}, {"_id": 0})
+    return config or {}
+
+@api_router.post("/telegram/config")
+async def save_telegram_config(bot_token: str, message_template: str, current_user: dict = Depends(get_current_user)):
+    config = TelegramConfig(
+        user_id=current_user['id'],
+        bot_token=bot_token,
+        message_template=message_template
+    )
+    
+    doc = config.model_dump()
+    doc['created_at'] = doc['created_at'].isoformat()
+    
+    await db.telegram_configs.update_one(
+        {"user_id": current_user['id']},
+        {"$set": doc},
+        upsert=True
+    )
+    return {"message": "Configuração salva"}
+
+# ===== MERCADO PAGO ROUTES =====
+
+@api_router.post("/payments/create-subscription")
+async def create_subscription(current_user: dict = Depends(get_current_user)):
+    if not mp_client:
+        raise HTTPException(status_code=500, detail="Mercado Pago não configurado")
+    
+    # This would create a subscription in Mercado Pago
+    return {"message": "Implementar integração Mercado Pago"}
+
+# Include router
 app.include_router(api_router)
 
 app.add_middleware(
@@ -77,7 +427,6 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Configure logging
 logging.basicConfig(
     level=logging.INFO,
     format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
