@@ -392,7 +392,7 @@ async def get_whatsapp_instances(current_user: dict = Depends(get_current_user))
                         if qr_response.status_code == 200:
                             qr_data = qr_response.json()
                             instance['qr_code'] = qr_data.get('qr_code')
-            except:
+            except Exception:
                 pass  # Keep database status if service unavailable
     
     return instances
