@@ -1182,6 +1182,14 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
+@app.on_event("startup")
+async def startup_event():
+    start_scheduler()
+    logger.info("Application started with scheduler")
+
 @app.on_event("shutdown")
 async def shutdown_db_client():
+    if scheduler.running:
+        scheduler.shutdown()
     client.close()
+    logger.info("Application shutdown complete")
