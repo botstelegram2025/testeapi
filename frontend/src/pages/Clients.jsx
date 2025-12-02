@@ -418,97 +418,98 @@ export default function Clients() {
             <p className="text-slate-400">Nenhum cliente cadastrado. Adicione seu primeiro cliente!</p>
           </div>
         ) : (
-          <div className="bg-zinc-900 border border-zinc-800 rounded-xl overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full" data-testid="clients-table">
-                <thead className="bg-zinc-800">
-                  <tr>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase tracking-wider">Nome</th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase tracking-wider">Telefone</th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase tracking-wider">Status</th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase tracking-wider">Vencimento</th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase tracking-wider">Notif.</th>
-                    <th className="px-6 py-3 text-right text-xs font-medium text-slate-400 uppercase tracking-wider">Ações</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-zinc-800">
-                  {clients.map((client) => (
-                    <tr key={client.id} className="hover:bg-zinc-800/50 transition-colors">
-                      <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-white">{client.name}</td>
-                      <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-400">{client.phone}</td>
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        <span className={getStatusBadge(client.status)}>{client.status}</span>
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-400">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {clients.map((client) => {
+              const product = products.find(p => p.id === client.product_id);
+              return (
+                <div key={client.id} className="bg-zinc-900 border border-zinc-800 rounded-xl p-6 hover:border-violet-500/30 transition-colors" data-testid={`client-card-${client.id}`}>
+                  <div className="flex items-start justify-between mb-4">
+                    <div className="flex-1">
+                      <h3 className="text-lg font-bold text-white mb-1">{client.name}</h3>
+                      <p className="text-sm text-slate-400 mb-2">{client.phone}</p>
+                      <span className={getStatusBadge(client.status)}>{client.status}</span>
+                    </div>
+                    <button
+                      onClick={() => toggleNotifications(client.id, client.notifications_enabled !== false)}
+                      className={client.notifications_enabled !== false ? 'text-emerald-500' : 'text-slate-500'}
+                      title={client.notifications_enabled !== false ? 'Notificações ativas' : 'Notificações desativadas'}
+                    >
+                      {client.notifications_enabled !== false ? <Bell className="w-6 h-6" /> : <BellOff className="w-6 h-6" />}
+                    </button>
+                  </div>
+
+                  <div className="space-y-2 mb-4 pb-4 border-b border-zinc-800">
+                    <div className="flex justify-between text-sm">
+                      <span className="text-slate-400">Vencimento:</span>
+                      <span className="text-white">
                         {client.payment_date ? new Date(client.payment_date).toLocaleDateString('pt-BR') : '-'}
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        <button
-                          onClick={() => toggleNotifications(client.id, client.notifications_enabled !== false)}
-                          className={client.notifications_enabled !== false ? 'text-emerald-500' : 'text-slate-500'}
-                          title={client.notifications_enabled !== false ? 'Notificações ativas' : 'Notificações desativadas'}
-                        >
-                          {client.notifications_enabled !== false ? <Bell className="w-5 h-5" /> : <BellOff className="w-5 h-5" />}
-                        </button>
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
-                        <div className="flex justify-end gap-2">
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => openWhatsApp(client.phone)}
-                            title="Abrir WhatsApp"
-                            className="text-emerald-600"
-                            data-testid={`whatsapp-${client.id}`}
-                          >
-                            <MessageSquare className="w-4 h-4" />
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => openTemplateSender(client)}
-                            title="Enviar template"
-                            className="text-sky-600"
-                            data-testid={`send-template-${client.id}`}
-                          >
-                            <Send className="w-4 h-4" />
-                          </Button>
-                          {client.product_id && (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() => renewClient(client.id)}
-                              title="Renovar plano"
-                              className="text-violet-600"
-                              data-testid={`renew-${client.id}`}
-                            >
-                              <RefreshCw className="w-4 h-4" />
-                            </Button>
-                          )}
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => handleEdit(client)}
-                            data-testid={`edit-client-${client.id}`}
-                          >
-                            <Edit className="w-4 h-4" />
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            className="text-rose-600"
-                            onClick={() => handleDelete(client.id)}
-                            data-testid={`delete-client-${client.id}`}
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </Button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                      </span>
+                    </div>
+                    {product && (
+                      <div className="flex justify-between text-sm">
+                        <span className="text-slate-400">Plano:</span>
+                        <span className="text-white">{product.name}</span>
+                      </div>
+                    )}
+                    <div className="flex justify-between text-sm">
+                      <span className="text-slate-400">Valor:</span>
+                      <span className="text-emerald-500 font-bold">R$ {client.monthly_amount.toFixed(2)}</span>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <Button
+                      size="sm"
+                      onClick={() => openWhatsApp(client.phone)}
+                      className="bg-emerald-600 hover:bg-emerald-700 text-white"
+                      data-testid={`whatsapp-${client.id}`}
+                    >
+                      <MessageSquare className="w-4 h-4 mr-1" />
+                      WhatsApp
+                    </Button>
+                    <Button
+                      size="sm"
+                      onClick={() => openTemplateSender(client)}
+                      className="bg-sky-600 hover:bg-sky-700 text-white"
+                      data-testid={`send-template-${client.id}`}
+                    >
+                      <Send className="w-4 h-4 mr-1" />
+                      Enviar
+                    </Button>
+                    {client.product_id && (
+                      <Button
+                        size="sm"
+                        onClick={() => renewClient(client.id)}
+                        className="bg-violet-600 hover:bg-violet-700 text-white"
+                        data-testid={`renew-${client.id}`}
+                      >
+                        <RefreshCw className="w-4 h-4 mr-1" />
+                        Renovar
+                      </Button>
+                    )}
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => handleEdit(client)}
+                      data-testid={`edit-client-${client.id}`}
+                    >
+                      <Edit className="w-4 h-4 mr-1" />
+                      Editar
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="text-rose-600 border-rose-600 hover:bg-rose-600 hover:text-white col-span-2"
+                      onClick={() => handleDelete(client.id)}
+                      data-testid={`delete-client-${client.id}`}
+                    >
+                      <Trash2 className="w-4 h-4 mr-1" />
+                      Excluir Cliente
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         )}
       </main>
