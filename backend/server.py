@@ -169,6 +169,10 @@ async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(s
 
 # ===== AUTH ROUTES =====
 
+@api_router.get("/")
+async def root():
+    return {"message": "TeleBot Gestor API", "status": "online"}
+
 @api_router.post("/auth/register", response_model=Token)
 async def register(user_data: UserCreate):
     existing = await db.users.find_one({"email": user_data.email})
