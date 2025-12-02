@@ -53,11 +53,18 @@ export default function Dashboard() {
       testId: 'overdue-clients-card'
     },
     {
-      title: 'Cobranças Pendentes',
-      value: stats?.pending_charges || 0,
+      title: 'Valor a Receber',
+      value: `R$ ${(stats?.valor_a_receber || 0).toFixed(2)}`,
       icon: DollarSign,
-      color: 'amber',
-      testId: 'pending-charges-card'
+      color: 'emerald',
+      testId: 'valor-receber-card'
+    },
+    {
+      title: 'Valores Vencidos',
+      value: `R$ ${(stats?.valor_vencido || 0).toFixed(2)}`,
+      icon: AlertCircle,
+      color: 'rose',
+      testId: 'valor-vencido-card'
     }
   ];
 
