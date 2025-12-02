@@ -35,18 +35,27 @@ export default function WhatsApp() {
 
   const createInstance = async (e) => {
     e.preventDefault();
-    if (!instanceName) return;
+    if (!instanceName) {
+      toast.error('Digite um nome para a instância');
+      return;
+    }
+
+    toast.loading('Criando instância e gerando QR Code...', { id: 'creating' });
 
     try {
       const token = localStorage.getItem('token');
       await axios.post(`${API}/whatsapp/instances?instance_name=${instanceName}`, {}, {
         headers: { Authorization: `Bearer ${token}` }
       });
-      toast.success('Instância criada com QR Code!');
+      toast.success('Instância criada! QR Code sendo gerado...', { id: 'creating' });
       setInstanceName('');
-      fetchInstances();
+      
+      // Wait a bit for QR code generation
+      setTimeout(() => {
+        fetchInstances();
+      }, 3000);
     } catch (error) {
-      toast.error('Erro ao criar instância');
+      toast.error(error.response?.data?.detail || 'Erro ao criar instância', { id: 'creating' });
     }
   };
 
